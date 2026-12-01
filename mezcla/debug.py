@@ -1348,6 +1348,7 @@ if __debug__:
     def trace_expr(level: IntOrTraceLevel, *values, **kwargs) -> str:
         """Trace each of the argument VALUES (if at trace LEVEL or higher).
         Note: _caller_depth=1 is passed to account for this wrapper frame."""
+        ## TODO2: add automatic cross-ref to debug.DebugWrapper.trace_expr and other methods
         return _debug.trace_expr(level, *values, _caller_depth=1, **kwargs)
 
     def trace_frame(level: IntOrTraceLevel, frame: Optional[FrameType], label: str = "frame") -> None:
