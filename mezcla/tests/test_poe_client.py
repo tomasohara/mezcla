@@ -5,9 +5,13 @@
 # Notes:
 # - This can be run as follows (e.g., from root of repo):
 #   $ pytest ./mezcla/tests/test_poe_client.py
+# - The image generation tests were added via Claude Code using Claude Fable 5.2.
 #
 
 """Tests for poe_client module"""
+
+# Standard modules
+import base64
 
 # Installed modules
 import pytest
@@ -81,6 +85,53 @@ class TestIt(TestWrapper):
         captured = self.get_stderr()
         my_re.search("error.*model", captured.lower())
         return
+
+    @pytest.mark.xfail                   # TODO: remove xfail
+    def test_04_extract_image_urls(self):
+        """Test extraction of image links from response text of image bot"""
+        debug.trace(4, f"TestIt.test_04_extract_image_urls(); self={self}")
+        url = "https://cdn.example.com/image/abc?w=8&h=8"
+        self.do_assert(THE_MODULE.extract_image_urls(f"![a fox]({url})\n\n{url}") == [url])
+        self.do_assert(THE_MODULE.extract_image_urls(f"See {url}, etc.") == [url])
+        self.do_assert(THE_MODULE.extract_image_urls("Sorry, no can do") == [])
+        self.do_assert(THE_MODULE.extract_image_urls(None) == [])
+        return
+
+    @pytest.mark.xfail                   # TODO: remove xfail
+    def test_05_generate_image_request(self):
+        """Test image generation request format and result decoding, without network access"""
+        debug.trace(4, f"TestIt.test_05_generate_image_request(); self={self}")
+        poe = THE_MODULE.POEClient(api_key="mock-key")
+        url = "https://cdn.example.com/image/abc"
+        requests = []
+        response = {"choices": [{"message": {"content": f"![fox]({url})\n\n{url}"}}]}
+        self.monkeypatch.setattr(
+            poe, "_send_request",
+            lambda endpoint, payload=None, **kwargs: (requests.append((endpoint, payload)) or response))
+        self.monkeypatch.setattr(poe, "download_image", lambda url, timeout=None: b"image-data")
+        images = poe.generate_image("a fox", model="mock-bot", image_b64="aW1hZ2U=", aspect_ratio="16:9")
+        self.do_assert([base64.b64decode(image) for image in images] == [b"image-data"])
+        (endpoint, payload) = requests[0]
+        self.do_assert(endpoint == "chat/completions")
+        self.do_assert((payload["model"] == "mock-bot") and (payload["aspect_ratio"] == "16:9"))
+        self.do_assert(not payload["stream"])
+        content = payload["messages"][0]["content"]
+        self.do_assert(content[0] == {"type": "text", "text": "a fox"})
+        self.do_assert(content[1]["image_url"]["url"] == "data:image/png;base64,aW1hZ2U=")
+        return
+
+    @pytest.mark.skipif(NO_POE_API, reason=NO_POE_REASON)
+    @pytest.mark.xfail                   # TODO: remove xfail
+    def test_06_generate_image_file(self):
+        """Tests run_script w/ --image-file using actual image bot (n.b., billed)"""
+        debug.trace(4, f"TestIt.test_06_generate_image_file(); self={self}")
+        image_file = self.get_temp_file() + ".jpg"
+        output = self.run_script(options=f"--command 'watercolor of a lighthouse' --image-file {image_file}")
+        self.do_assert(my_re.search(r"Image: \S+.jpg", output))
+        self.do_assert(system.file_exists(image_file))
+        return
+
+    ## TODO: test for image generation based on input image
 
 #------------------------------------------------------------------------
 

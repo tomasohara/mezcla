@@ -7,6 +7,13 @@
 #   response = client.ask(model="gpt-3.5-turbo", question="What is the capital of France?")
 #   print(response)
 #
+# Image generation notes (added via Claude Code using Claude Fable 5.2):
+# - Image bots such as Nano-Banana-2-Lite are invoked via chat completions like LLMs,
+#   returning text with links to the generated images (e.g., markdown image plus bare URL).
+# - Bot-specific parameters are top-level fields in the request (e.g., aspect_ratio);
+#   see the parameters given in the model listing (i.e., --list-models).
+# - See https://creator.poe.com/docs/external-applications/openai-compatible-api.
+#
 
 """
 A Python client for interacting with POE (Platform for Open Exploration) LLMs via OpenAI-compatible API.
@@ -14,10 +21,13 @@ This module provides a class for basic Q&A functionality and extensibility for a
 
 Sample usage:
     POE_API="..." {script} --command "What is the color of MAGA?"
+
+    POE_API="..." {script} --command "pastel lighthouse at dusk" --image-file lighthouse.jpg
 """
 
 # Standard modules
 from typing import Any, Dict, Optional, List
+import base64
 import json
 
 # Installed modules
@@ -28,6 +38,7 @@ import requests
 from mezcla import debug
 from mezcla import glue_helpers as gh
 from mezcla.main import Main
+from mezcla.my_regex import my_re
 from mezcla import system
 
 
@@ -46,6 +57,29 @@ POE_URL = system.getenv_text(
 POE_TIMEOUT = system.getenv_float(
     "POE_TIMEOUT", 30,
     desc="Timeout for POE API call")
+POE_IMAGE_MODEL = system.getenv_value(
+    "POE_IMAGE_MODEL", "Nano-Banana-2-Lite",
+    desc="Default model (i.e., bot) for POE image generation")
+POE_IMAGE_TIMEOUT = system.getenv_float(
+    "POE_IMAGE_TIMEOUT", 120,
+    desc="Timeout for POE image generation API call")
+
+# Constants
+IMAGE_DATA_PREFIX = "data:image/"
+
+
+def extract_image_urls(content: str) -> List[str]:
+    """Return unique URLs for images in CONTENT text of image bot response
+    Note: Uses markdown image links if any; otherwise falls back to bare URLs."""
+    # Added via Claude Code using Claude Fable 5.2
+    # ex: "![lighthouse](https://cdn.net/image/abc?w=8&h=8)\n\nhttps://cdn.net/image/abc?w=8&h=8" => ["https://cdn.net/image/abc?w=8&h=8"]
+    urls = my_re.findall(r"!\[[^\]]*\]\((https?://[^\s\)]+)\)", content or "")
+    if not urls:
+        urls = my_re.findall(r"https?://[^\s\)\]>\"']+", content or "")
+    # note: drops duplicates as well as punctuation trailing bare URLs
+    result = list(dict.fromkeys(url.rstrip(".,;:") for url in urls))
+    debug.trace(6, f"extract_image_urls({content!r}) => {result}")
+    return result
 
 
 class POEClient:
@@ -86,7 +120,9 @@ class POEClient:
         debug.trace_object(5, self, label=f"{self.__class__.__name__} instance")
 
     def _send_request(
-        self, endpoint: str, payload: Optional[Dict[str, Any]] = None, method: str = "POST"
+        ## OLD: self, endpoint: str, payload: Optional[Dict[str, Any]] = None, method: str = "POST"
+        self, endpoint: str, payload: Optional[Dict[str, Any]] = None, method: str = "POST",
+        timeout: Optional[float] = None
     ) -> Dict[str, Any]:
         """
         Internal method to send a request to the POE API.
@@ -95,6 +131,7 @@ class POEClient:
             endpoint (str): The API endpoint (relative to the base URL).
             payload (Optional[Dict[str, Any]]): The request payload (optional).
             method (str): The HTTP method ("POST" or "GET").
+            timeout (Optional[float]): Timeout in seconds (uses client default if None).
 
         Returns:
             Dict[str, Any]: The API response as a dictionary.
@@ -106,15 +143,19 @@ class POEClient:
                          prefix="in _send_request: ")
         
         url = f"{self.base_url}/{endpoint}"
+        if timeout is None:
+            timeout = self.timeout
         
         try:
             if method.upper() == "POST":
                 response = requests.post(
-                    url, headers=self.headers, json=payload, timeout=self.timeout
+                    ## OLD: url, headers=self.headers, json=payload, timeout=self.timeout
+                    url, headers=self.headers, json=payload, timeout=timeout
                 )
             elif method.upper() == "GET":
                 response = requests.get(
-                    url, headers=self.headers, params=payload, timeout=self.timeout
+                    ## OLD: url, headers=self.headers, params=payload, timeout=self.timeout
+                    url, headers=self.headers, params=payload, timeout=timeout
                 )
             else:
                 raise ValueError(f"Unsupported HTTP method: {method}")
@@ -330,6 +371,89 @@ class POEClient:
         debug.trace(5, f"extend() => {response}")
         return response
 
+    def download_image(self, url: str, timeout: Optional[float] = None) -> bytes:
+        """
+        Download image at URL, as returned in the response of an image bot.
+
+        Args:
+            url (str): The URL for the image (e.g., at POE content delivery network).
+            timeout (Optional[float]): Timeout in seconds (uses image default if None).
+
+        Returns:
+            bytes: The image data or empty if a problem occurred.
+        """
+        # Added via Claude Code using Claude Fable 5.2
+        # note: no authorization header as the image is hosted outside of the API proper
+        debug.trace(6, f"in download_image({url!r}, {timeout})")
+        if timeout is None:
+            timeout = POE_IMAGE_TIMEOUT
+        result = b""
+        try:
+            response = requests.get(url, timeout=timeout)
+            response.raise_for_status()
+            result = response.content
+        except requests.exceptions.RequestException:
+            system.print_exception_info(f"download_image {url!r}")
+        debug.trace(5, f"download_image() => {gh.elide(result)!r}")
+        return result
+
+    def generate_image(self, prompt: str, model: Optional[str] = None, image_b64: Optional[str] = None,
+                       timeout: Optional[float] = None, **kwargs) -> List[str]:
+        """
+        Generate image(s) for the prompt via image bot, optionally based on input image.
+
+        Args:
+            prompt (str): Description of the desired image (or of the edit for input image).
+            model (Optional[str]): The name of the image bot (uses POE_IMAGE_MODEL if None).
+            image_b64 (Optional[str]): Input image as base64, optionally as data URL.
+            timeout (Optional[float]): Timeout in seconds (uses POE_IMAGE_TIMEOUT if None).
+            **kwargs: Bot-specific parameters (e.g., aspect_ratio="16:9").
+
+        Returns:
+            List[str]: The image(s) encoded in base64 using format from bot (e.g., JPEG);
+            empty if none generated (e.g., prompt rejected).
+        """
+        # Added via Claude Code using Claude Fable 5.2
+        debug.trace_expr(6, prompt, model, gh.elide(image_b64), timeout, kwargs,
+                         prefix="in generate_image: ")
+        if model is None:
+            model = POE_IMAGE_MODEL
+        if timeout is None:
+            timeout = POE_IMAGE_TIMEOUT
+
+        # Format request with optional input image
+        content: Any = prompt
+        if image_b64:
+            image_url = image_b64
+            if not image_url.startswith(IMAGE_DATA_PREFIX):
+                image_url = f"{IMAGE_DATA_PREFIX}png;base64,{image_b64}"
+            content = [{"type": "text", "text": prompt},
+                       {"type": "image_url", "image_url": {"url": image_url}}]
+        payload = {
+            "model": model,
+            "messages": [{"role": "user", "content": content}],
+            "stream": False,
+            **kwargs
+        }
+        response = self._send_request("chat/completions", payload, timeout=timeout)
+
+        # Extract the image links from response text and download them
+        # note: the links are downloaded right away in case they expire
+        try:
+            response_text = response["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as e:
+            debug.trace(4, f"Unexpected response format:\n\t{response}\n\t{e}")
+            response_text = ""
+        images = []
+        for url in extract_image_urls(response_text):
+            image_data = self.download_image(url, timeout=timeout)
+            if image_data:
+                images.append(base64.b64encode(image_data).decode())
+        if not images:
+            debug.trace(4, f"Warning: no images in response: {response_text!r}")
+        debug.trace(5, f"generate_image() => {[gh.elide(i) for i in images]}")
+        return images
+
 
 def main():
     """Entry point for testing"""
@@ -339,16 +463,20 @@ def main():
     LIST_MODELS_ARG = "list-models"
     COMMAND_ARG = "command"
     STDIO_ARG = "stdio"
+    IMAGE_FILE_ARG = "image-file"
     main_app = Main(
         description=__doc__.format(script=gh.basename(__file__)),
         boolean_options=[(LIST_MODELS_ARG, "List available LLM models"),
                          (STDIO_ARG, "Use stdin for command (and plain stdout for output)")],
-        text_options=[(COMMAND_ARG, "Command or question for LLM")],
+        ## OLD: text_options=[(COMMAND_ARG, "Command or question for LLM")],
+        text_options=[(COMMAND_ARG, "Command or question for LLM"),
+                      (IMAGE_FILE_ARG, "Generate image for command and save in file")],
     )
     debug.assertion(main_app.parsed_args)
     list_models = main_app.get_parsed_option(LIST_MODELS_ARG)
     llm_command = main_app.get_parsed_option(COMMAND_ARG)
     use_stdio = main_app.get_parsed_option(STDIO_ARG)
+    image_file = main_app.get_parsed_option(IMAGE_FILE_ARG)
     if use_stdio:
         debug.assertion(not llm_command)
         llm_command = main_app.read_entire_input()
@@ -367,8 +495,16 @@ def main():
             model_spec = json.dumps(models, indent=2)
             print(f"Available models:\n{model_spec}")
             
+        # Test image generation
+        if llm_command and image_file:
+            images = client.generate_image(llm_command)
+            if images:
+                system.write_binary_file(image_file, base64.b64decode(images[0]))
+            print(f"Image: {image_file if images else 'n/a'}")
+
         # Test basic ask functionality
-        if llm_command:
+        ## OLD: if llm_command:
+        elif llm_command:
             response = client.ask(llm_command)
             print(f"Response:\n\t{response}" if not use_stdio else response)
         
