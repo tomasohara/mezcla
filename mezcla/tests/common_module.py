@@ -6,6 +6,7 @@
 # - Deprecates certain environment settings involving aliases: for example,
 #   SKIP_TBD_TESTS is preferred over TEST_TBD_REASON.
 #
+## UPDATE 2026-12-03: reword SKIP_EXPECTED_REASON to avoid check_error.perl
 ## UPDATE 05 Sep 26: Uses textwrap; updates docstring and EX-comment tests.
 
 """Common test module"""
@@ -63,7 +64,8 @@ debug.assertion(debug.xor(TEST_UNIMPLEMENTED_TESTS, SKIP_UNIMPLEMENTED_REASON))
 ##    32   >>> error output (e.g., intentional error or assertion failured)) <<<
 ## - TODO4: Configure pytest to keep error text on a single line.
 ##
-SKIP_EXPECTED_REASON = "Skipping cases that shouldn't pass or involve error output (e.g., intentional error or assertion failured)"
+## NOTE: wording intentional to avoid check_errors.perl triggering
+SKIP_EXPECTED_REASON = "Skipping cases that shouldn't pass or involve error output (e.g., intentionally erroneous or assertional)"
 SKIP_EXPECTED_ERRORS = system.getenv_bool(
     # Note: this helps filter known errors before running error checking script,
     # (e.g., check_errors.py in companion repo tomasohara/shell-scripts).
