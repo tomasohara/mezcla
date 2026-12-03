@@ -501,7 +501,8 @@ class Main:
         """
         # EX: m.get_option_name("mucho-backflips") => "mucho_backflips"
         if not allow_under:
-            debug.assertion(("_" not in label), "Use dashes not underscores")
+            ## OLD: debug.assertion(("_" not in label), "Use dashes not underscores")
+            debug.assertion(("_" not in label), f"Use dashes not underscores in {label}")
         name = label.replace("-", "_")
         debug.trace_fmtd(6, "get_option_name({l}) => {n}; self={s}",
                          l=label, n=name, s=self)
@@ -512,6 +513,7 @@ class Main:
         Note: OLD version that checks for non-null value)
         """
         # EX: m.parsed_args = {"it": False}; m.has_parsed_option_old("nonit") => False
+        debug.trace(4, "Warning: method to be deprecated: has_parsed_option_old")
         name = self.get_option_name(label)
         has_option = (name in self.parsed_args and (self.parsed_args[name] is not None))
         debug.trace_fmtd(6, "has_parsed_option_old({l}) => {r}",
@@ -570,12 +572,14 @@ class Main:
         """
         # EX: m.int_options = [("n", "num", 2)]; m.get_parsed_option("n") => 2
         # EX: m.get_parsed_option("n", default=3) => 3
+        debug.trace_expr(6, label, default, positional, allow_under, prefix="in get_parsed_option: ")
         under_label = label.replace("-", "_")
         dash_label = label.replace("_", "-")
         opt_label = (self.get_option_name(label, allow_under=allow_under) if not positional
                      else label)
         if not self.parsed_args:
-            debug.trace(5, "Error: Unexpected condition in get_parsed_option")
+            ## OLD: debug.trace(5, "Error: Unexpected condition in get_parsed_option")
+            debug.trace(5, f"Error: Unexpected condition in get_parsed_option: {self.parsed_args=}")
             return default
         value = self.parsed_args.get(opt_label)
         if value is None:
