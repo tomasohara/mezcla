@@ -229,14 +229,14 @@ def run_tests(thresholds: Dict[str, float]) -> int:
         total_tests = len(
             my_re.findall(
                 r"<TestCaseFunction|<TestCaseClass|<Function|<Class",
-                collect_result,
+                collect_result.stdout,
             )
         )
         # Compare against alternative way to detemine number of tests
         # ex: "=== 103 tests collected in 1.64s ==="
         if (total_tests == 0) or debug.debugging():
             summary_total_tests = 0
-            if my_re.search(r"(\d+) tests collected", collect_result, flags=my_re.IGNORECASE):
+            if my_re.search(r"(\d+) tests collected", collect_result.stdout, flags=my_re.IGNORECASE):
                 summary_total_tests = system.to_int(my_re.group(1))
             debug.trace_expr(5, total_tests, summary_total_tests)
             debug.assertion(total_tests == summary_total_tests)
@@ -245,15 +245,15 @@ def run_tests(thresholds: Dict[str, float]) -> int:
         # Run tests for the test
         pytest_options = (PYTEST_OPTIONS or "")
         cmd = f"pytest {pytest_options} {test_path}"
-        run_result = gh.subprocess_run(cmd)
+        run_result = gh.subprocess_run(cmd, capture_output=True)
         debug.trace_object(6, run_result)
-        failed_tests = len(my_re.findall(r"FAILED", run_result))
+        failed_tests = len(my_re.findall(r"FAILED", run_result.stdout))
         debug.assertion(failed_tests <= total_tests)
         # Compare against alternative way to detemine number of failures
         # ex: "=== 12 passed, 49 skipped, 13 xfailed, 29 xpassed in 4.76s ==="
         if debug.debugging():
             summary_failed_tests = 0
-            if my_re.search(r"(\d+) failed", run_result, flags=my_re.IGNORECASE):
+            if my_re.search(r"(\d+) failed", run_result.stdout, flags=my_re.IGNORECASE):
                 summary_failed_tests = system.to_int(my_re.group(1))
             debug.trace_expr(5, failed_tests, summary_failed_tests)
             debug.assertion(failed_tests == summary_failed_tests)
