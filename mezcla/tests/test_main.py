@@ -14,7 +14,9 @@
 # Standard packages
 from argparse import ArgumentParser
 import io
+import re
 import sys
+from unittest.mock import Mock
 
 # Installed packages
 import pytest
@@ -210,6 +212,7 @@ class TestMain(TestWrapper):
 class TestMain2:
     """Another class for testcase definition
     Note: Needed to avoid error with pytest due to inheritance with unittest.TestCase via TestWrapper (e.g., capsys)"""
+    ## TODO3: rework using self.capsys via TestWrapper
 
     def test_input_modes(self, capsys, monkeypatch):
         """Make sure input processed OK with respect to line/para/file mode"""
@@ -270,6 +273,149 @@ class TestMain2:
         assert(main.has_parsed_option_old(ok_arg) == main.has_parsed_option(ok_arg))
         assert(main.has_parsed_option_old(missing_arg) != main.has_parsed_option(missing_arg))
         debug.trace(5, "out test_has_parsed_option_hack")
+
+    @pytest.mark.parametrize("allow_under", [None, False, True])
+    def test_get_option_name(self, monkeypatch, allow_under):
+        """Normalize dashes and check underscore diagnostics unless explicitly allowed."""
+        assertion = Mock()
+        monkeypatch.setattr(THE_MODULE.debug, "assertion", assertion)
+        main = THE_MODULE.Main(skip_args=True, auto_help=False)
+        assertion.reset_mock()
+
+        assert main.get_option_name("many-dashed-options", allow_under) == "many_dashed_options"
+        assert main.get_option_name("already_under-scored", allow_under) == "already_under_scored"
+        if allow_under:
+            assertion.assert_not_called()
+        else:
+            ## OLD:
+            ## assert assertion.call_args_list == [
+            ##     ((True, "Use dashes not underscores in many-dashed-options"),),
+            ##     ((False, "Use dashes not underscores in already_under-scored"),),
+            ## ]
+            assert assertion.call_count == 2
+            valid_args = assertion.call_args_list[0].args
+            invalid_args = assertion.call_args_list[1].args
+            assert valid_args[0] is True
+            assert invalid_args[0] is False
+            assert re.search(r"Use dashes.*in many-dashed-options", valid_args[1])
+            assert re.search(r"Use dashes.*in already_under-scored", invalid_args[1])
+
+    def test_option_name_warning(self, capsys):
+        """Underscore warnings identify the offending label."""
+        main = THE_MODULE.Main(skip_args=True, auto_help=False)
+        capsys.readouterr()
+        assert main.get_option_name("bad_label") == "bad_label"
+        ## OLD: assert "Use dashes not underscores in bad_label" in capsys.readouterr().err
+        assert re.search(r"Use dashes.*in bad_label", capsys.readouterr().err)
+        assert main.get_option_name("bad_label", allow_under=True) == "bad_label"
+        ## OLD: assert "Use dashes not underscores" not in capsys.readouterr().err
+        assert not re.search(r"Use dashes.*in bad_label", capsys.readouterr().err)
+
+    def test_option_conversions(self):
+        """Convert option specifications and environment-style values."""
+        main = THE_MODULE.Main(
+            skip_args=True, auto_help=False,
+            boolean_options=["enabled"], int_options=[("count", "Count")],
+            float_options=["ratio"], text_options=["name"],
+            positional_options=[("input-file", "Input")])
+        assert main.get_arguments(just_positional=True) == ["input-file"]
+        assert set(main.get_arguments(just_optional=True)) == {
+            "enabled", "verbose", "count", "ratio", "name"}
+        assert main.convert_option("name", "default") == ("--name", "", "default", None)
+        assert main.convert_option(("count", "Count", 3)) == ("--count", "Count", 3, None)
+        assert main.convert_argument(("input-file", "Input", [], "+")) == (
+            "input-file", "Input", [], "+")
+        assert main.convert_option_value("enabled", "off") is False
+        assert main.convert_option_value("count", "12") == 12
+        assert main.convert_option_value("ratio", "1.5") == 1.5
+        assert main.convert_option_value("name", "12") == "12"
+        with pytest.raises(ValueError):
+            main.convert_option_value("count", "not-a-number")
+
+    def test_option_lookup(self, monkeypatch):
+        """Resolve parsed and environment defaults without losing false values."""
+        monkeypatch.setattr(THE_MODULE, "ENV_OPTION_PREFIX", "TEST_MAIN")
+        monkeypatch.setenv("TEST_MAIN_COUNT", "12")
+        main = THE_MODULE.Main(
+            skip_args=True, auto_help=False, int_options=["count"],
+            positional_options=["input-file"])
+        main.parsed_args = {"enabled": False, "count": None, "input-file": "data.txt"}
+        assert main.has_parsed_option_old("enabled") is True
+        assert main.has_parsed_option_old("missing") is False
+        assert main.has_parsed_option("enabled") is False
+        assert main.get_parsed_option("count") == 12
+        assert main.get_parsed_option("count", default=3) == 3
+        assert main.get_parsed_argument("input_file", allow_under=True) == "data.txt"
+        assert main.get_parsed_option("missing", default="fallback") == "fallback"
+
+    @pytest.mark.skipif(cm.SKIP_EXPECTED_ERRORS, reason=cm.SKIP_EXPECTED_REASON)
+    def test_bad_option_lookup(self):
+        """Test option lookup with invalid values"""
+        main = THE_MODULE.Main(int_options=["count"])
+        main.parsed_args = {}
+        assert main.get_parsed_option("count", default=4) == 4
+
+    def test_read_entire_input(self, monkeypatch):
+        """Read all input, including a final newline, from the initialized stream."""
+        monkeypatch.setattr(sys, "stdin", io.StringIO("one\ntwo\n"))
+        main = THE_MODULE.Main(skip_args=True, auto_help=False)
+        assert main.read_entire_input() == "one\ntwo\n"
+
+    def test_base_processing_hooks(self, capsys):
+        """The base processing hooks identify missing specializations."""
+        main = THE_MODULE.Main(skip_args=True, auto_help=False)
+        main.setup()
+        main.process_line("first")
+        main.process_line("second")
+        main.run_main_step()
+        main.wrap_up()
+        captured = capsys.readouterr()
+        assert captured.out == "first\nsecond\n"
+        ## OLD:
+        ## assert captured.err.count("need to specialize process_line") == 1
+        ## assert "specialize run_main_step" in captured.err
+        assert len(re.findall(r"(?i)warning:.*process_line", captured.err)) == 1
+        assert re.search(r"(?i)error:.*run_main_step", captured.err)
+
+    @pytest.mark.parametrize("manual_input", [False, True])
+    def test_run_lifecycle(self, monkeypatch, manual_input):
+        """Run the appropriate processing path between setup and cleanup."""
+        main = THE_MODULE.Main(skip_args=True, auto_help=False, manual_input=manual_input)
+        hooks = Mock()
+        for name in ("setup", "init_input", "run_main_step", "process_input",
+                     "wrap_up", "clean_up"):
+            monkeypatch.setattr(main, name, getattr(hooks, name))
+        main.run()
+        assert [call[0] for call in hooks.mock_calls] == [
+            "setup", "init_input", "run_main_step" if manual_input else "process_input",
+            "wrap_up", "clean_up"]
+
+    def test_cleanup(self, monkeypatch):
+        """Cleanup targets the configured temporary paths, without deleting files."""
+        main = THE_MODULE.Main(skip_args=True, auto_help=False)
+        main.temp_base = "/example/main-base"
+        main.temp_file = "/example/main-file"
+        run = Mock()
+        monkeypatch.setattr(THE_MODULE, "KEEP_TEMP_FILES", False)
+        monkeypatch.setattr(THE_MODULE.gh, "run", run)
+        main.clean_up()
+        assert run.call_args_list[-2:] == [
+            (("rm -vf {file}*",), {"file": "/example/main-base"}),
+            (("rm -vf {file}*",), {"file": "/example/main-file"}),
+        ]
+        run.reset_mock()
+        monkeypatch.setattr(THE_MODULE, "KEEP_TEMP_FILES", True)
+        main.clean_up()
+        run.assert_not_called()
+
+    def test_main_entry_point(self, monkeypatch, capsys):
+        """The standalone entry point creates and runs a manual-input app."""
+        monkeypatch.setattr(THE_MODULE.Main, "init_input", Mock())
+        monkeypatch.setattr(THE_MODULE.Main, "clean_up", Mock())
+        monkeypatch.setattr(sys, "argv", ["main.py", "-"])
+        THE_MODULE.main()
+        ## OLD: assert "No-op main step" in capsys.readouterr().out
+        assert re.search(r"No.op.*main.step", capsys.readouterr().out)
 
 #------------------------------------------------------------------------
 
