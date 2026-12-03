@@ -277,6 +277,7 @@ class TestMain2:
     @pytest.mark.parametrize("allow_under", [None, False, True])
     def test_get_option_name(self, monkeypatch, allow_under):
         """Normalize dashes and check underscore diagnostics unless explicitly allowed."""
+        debug.trace(4, f"in test_get_option_name({allow_under=}); self={self}")
         assertion = Mock()
         monkeypatch.setattr(THE_MODULE.debug, "assertion", assertion)
         main = THE_MODULE.Main(skip_args=True, auto_help=False)
@@ -302,6 +303,7 @@ class TestMain2:
 
     def test_option_name_warning(self, capsys):
         """Underscore warnings identify the offending label."""
+        debug.trace(4, f"in test_option_name_warning(); self={self}")
         main = THE_MODULE.Main(skip_args=True, auto_help=False)
         capsys.readouterr()
         assert main.get_option_name("bad_label") == "bad_label"
@@ -313,6 +315,7 @@ class TestMain2:
 
     def test_option_conversions(self):
         """Convert option specifications and environment-style values."""
+        debug.trace(4, f"in test_option_conversions(); self={self}")
         main = THE_MODULE.Main(
             skip_args=True, auto_help=False,
             boolean_options=["enabled"], int_options=[("count", "Count")],
@@ -334,6 +337,7 @@ class TestMain2:
 
     def test_option_lookup(self, monkeypatch):
         """Resolve parsed and environment defaults without losing false values."""
+        debug.trace(4, f"in test_option_lookup(); self={self}")
         monkeypatch.setattr(THE_MODULE, "ENV_OPTION_PREFIX", "TEST_MAIN")
         monkeypatch.setenv("TEST_MAIN_COUNT", "12")
         main = THE_MODULE.Main(
@@ -351,18 +355,22 @@ class TestMain2:
     @pytest.mark.skipif(cm.SKIP_EXPECTED_ERRORS, reason=cm.SKIP_EXPECTED_REASON)
     def test_bad_option_lookup(self):
         """Test option lookup with invalid values"""
-        main = THE_MODULE.Main(int_options=["count"])
+        debug.trace(4, f"in test_bad_option_lookup(); self={self}")
+        ## BAD: main = THE_MODULE.Main(int_options=["count"])
+        main = THE_MODULE.Main(skip_args=True, auto_help=False, int_options=["count"])
         main.parsed_args = {}
         assert main.get_parsed_option("count", default=4) == 4
 
     def test_read_entire_input(self, monkeypatch):
         """Read all input, including a final newline, from the initialized stream."""
+        debug.trace(4, f"in test_read_entire_input(); self={self}")
         monkeypatch.setattr(sys, "stdin", io.StringIO("one\ntwo\n"))
         main = THE_MODULE.Main(skip_args=True, auto_help=False)
         assert main.read_entire_input() == "one\ntwo\n"
 
     def test_base_processing_hooks(self, capsys):
         """The base processing hooks identify missing specializations."""
+        debug.trace(4, f"in test_base_processing_hooks(); self={self}")
         main = THE_MODULE.Main(skip_args=True, auto_help=False)
         main.setup()
         main.process_line("first")
@@ -380,6 +388,7 @@ class TestMain2:
     @pytest.mark.parametrize("manual_input", [False, True])
     def test_run_lifecycle(self, monkeypatch, manual_input):
         """Run the appropriate processing path between setup and cleanup."""
+        debug.trace(4, f"in test_run_lifecycle({manual_input=}); self={self}")
         main = THE_MODULE.Main(skip_args=True, auto_help=False, manual_input=manual_input)
         hooks = Mock()
         for name in ("setup", "init_input", "run_main_step", "process_input",
@@ -392,6 +401,7 @@ class TestMain2:
 
     def test_cleanup(self, monkeypatch):
         """Cleanup targets the configured temporary paths, without deleting files."""
+        debug.trace(4, f"in test_cleanup(); self={self}")
         main = THE_MODULE.Main(skip_args=True, auto_help=False)
         main.temp_base = "/example/main-base"
         main.temp_file = "/example/main-file"
@@ -410,6 +420,7 @@ class TestMain2:
 
     def test_main_entry_point(self, monkeypatch, capsys):
         """The standalone entry point creates and runs a manual-input app."""
+        debug.trace(4, f"in test_main_entry_point(); self={self}")
         monkeypatch.setattr(THE_MODULE.Main, "init_input", Mock())
         monkeypatch.setattr(THE_MODULE.Main, "clean_up", Mock())
         monkeypatch.setattr(sys, "argv", ["main.py", "-"])
