@@ -23,6 +23,7 @@
 # - Add functions to facilitate functional programming (e.g., to simply debugging traces).
 # TODO3: add deprecated warnings to functions superceded by ones in system
 #
+## UPDATE 2026-12-03: rework subprocess_run result type
 
 """Helpers gluing scripts together
 
@@ -734,7 +735,7 @@ def issue(
 
 
 def subprocess_run(input_command=None,
-                   capture_output=False, timeout=None, check=False, shell=None, text=None,
+                   capture_output=None, timeout=None, check=False, shell=None, text=None,
                    trace_level=4, subtrace_level=None,
                    *popenargs, **namespace) -> str :
     """Wrapper around subprocess.run
@@ -744,6 +745,7 @@ def subprocess_run(input_command=None,
     - The result includes stderr, so direct if not desired (see issue):
           run("ls /tmp/fubar 2> /dev/null")
     - This is only intended for running simple commands. It would be better to create a subprocess for any complex interactions.
+      See subprocess_run.
     - This function doesn't work fully under Win32. Tabs are not preserved, so redirect stdout to a file if needed.
     - If TEMP_FILE or TEMP_BASE defined, these are modified to be unique to avoid conflicts across processeses.
     - If OUTPUT, the result will be printed.
@@ -754,6 +756,11 @@ def subprocess_run(input_command=None,
     ## OLD: debug.trace(6, f"subprocess_run({input_command}, tl={trace_level}, sub_tr={subtrace_level}")
     debug.trace_expr(6, input_command, capture_output, timeout, check, shell,
                      trace_level, subtrace_level, popenargs, namespace,  prefix="in subprocess_run")
+    # note: to mimic run(), the ouput is captured unless caller specifies it explicitly
+    auto_capture_output = False
+    if capture_output is None:
+        auto_capture_output = True
+        capture_output = True
     # Keep track of current debug level setting
     debug_level_env = os.getenv("DEBUG_LEVEL")
     if subtrace_level is None:
@@ -779,16 +786,21 @@ def subprocess_run(input_command=None,
     ##                                   capture_output=capture_output,
     ##                                   timeout=timeout,
     ##                                   check=check, shell=shell))
-    result = str(subprocess.run(command_line, *popenargs,
-                                capture_output=capture_output,
-                                timeout=timeout,
-                                check=check, shell=shell, text=text))
+    ## BAD: result = str(subprocess.run(command_line, *popenargs,
+    result = subprocess.run(command_line, *popenargs,
+                            capture_output=capture_output,
+                            timeout=timeout,
+                            check=check, shell=shell, text=text)
     # Restore debug level setting in environment
     system.setenv("DEBUG_LEVEL", debug_level_env or "")
     system.setenv("TEMP_BASE", save_temp_base or "")
     if save_temp_file and (PRESERVE_TEMP_FILE is not True):
         system.setenv("TEMP_FILE", save_temp_file or "")
-    debug.trace_fmt(7, "subprocess_run(_) => {{\n{r}\n}}", r=indent_lines(result))
+    ## OLD: debug.trace_fmt(7, "subprocess_run(_) => {{\n{r}\n}}", r=indent_lines(result.stdout))
+    debug.trace_fmt(6, "subprocess_run(_) => {result}")
+    if auto_capture_output:
+        debug.trace(7, "subprocess_run output: {indent_lines(result.stdout)}")
+    ## TODO3: return tuple with result and optional output?
     return result
 
 
