@@ -30,6 +30,7 @@
 
 # Standard packages
 import os
+import ssl
 import urllib.parse
 import urllib.request
 
@@ -150,12 +151,14 @@ class TestHtmlUtils(TestWrapper):
     def temp_disable_certificate(self, url):
         """Temporary workaround to disable certificate verification after an SSL request error"""
         original_get = THE_MODULE.requests.get
+        original_urlopen = urllib.request.urlopen
         try:
             original_get(url, timeout=THE_MODULE.DOWNLOAD_TIMEOUT)
         except THE_MODULE.requests.exceptions.RequestException as exc:
             debug.trace(TL.WARNING, f"Warning: Request to {url} failed: {exc}")
             if isinstance(exc, THE_MODULE.requests.exceptions.SSLError):
                 origin = urllib.parse.urlsplit(url)[:2]
+                urllib_origin_netloc = urllib.parse.urlsplit(url).netloc
 
                 def get_with_temporary_certificate_override(request_url, *args, **kwargs):
                     """Version of requests.get with optional certificates"""
@@ -168,10 +171,23 @@ class TestHtmlUtils(TestWrapper):
 
                 self.monkeypatch.setattr(
                     THE_MODULE.requests, "get", get_with_temporary_certificate_override)
+
+                def urlopen_with_temporary_certificate_override(request_url, *args, **kwargs):
+                    """Version of urllib.request.urlopen with optional certificates"""
+                    request_url_text = getattr(request_url, "full_url", request_url)
+                    ## BAD: if urllib.parse.urlsplit(str(request_url)).netloc == urllib_origin_netloc:
+                    if urllib.parse.urlsplit(str(request_url_text)).netloc == urllib_origin_netloc:
+                        debug.trace(TL.DETAILED, "FYI: Disabling certificate check for urllib URL")
+                        kwargs["context"] = ssl._create_unverified_context()
+                    return original_urlopen(request_url, *args, **kwargs)
+
+                self.monkeypatch.setattr(
+                    urllib.request, "urlopen", urlopen_with_temporary_certificate_override)
         return
 
     def test_temp_disable_certificate(self):
         """Only disable certificate verification for a failing URL's origin"""
+        debug.trace(4, "in test_temp_disable_certificate()")
         calls = []
         trace_calls = []
 
@@ -199,6 +215,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test_temp_disable_certificate_on_success(self):
         """Keep certificate verification enabled when the preflight succeeds"""
+        debug.trace(4, "in test_temp_disable_certificate_on_success()")
         calls = []
 
         def get_with_valid_certificate(_request_url, *_args, **kwargs):
@@ -217,7 +234,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.xfail                   # TODO: remove xfail
     def test_get_browser(self):
         """Verify get_browser() returns object with HTML"""
-        debug.trace(4, "test_get_browser()")
+        debug.trace(4, "in test_get_browser()")
         browser = THE_MODULE.get_browser(self.tomasohara_trade_url)
         self.do_assert(my_re.search(r"<title>.*Tomás.*O.Hara.*Scrappy.*Cito.*</title>",
                                     browser.page_source))
@@ -225,7 +242,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test_get_url_parameter_value(self):
         """Ensure get_url_parameter_value works as expected"""
-        debug.trace(4, "test_get_url_parameter_value()")
+        debug.trace(4, "in test_get_url_parameter_value()")
         save_user_parameters = THE_MODULE.user_parameters
         THE_MODULE.user_parameters = {}
         assert THE_MODULE.get_url_parameter_value("fu-bar", None) is None
@@ -242,7 +259,7 @@ class TestHtmlUtils(TestWrapper):
     def test_get_inner_text(self):
         """Verify that JavaScript fills in window dimensions
         Note: requires selenium"""
-        debug.trace(4, "test_get_inner_text()")
+        debug.trace(4, "in test_get_inner_text()")
         html_filename = "simple-window-dimensions.html"
         html_path = resolve_mezcla_path(html_filename)
         url = ("file:" + system.absolute_path(html_path))
@@ -262,7 +279,7 @@ class TestHtmlUtils(TestWrapper):
     def test_get_inner_html(self):
         """Verify that JavaScript fills in window dimensions
         Note: requires selenium"""
-        debug.trace(4, "test_get_inner_html()")
+        debug.trace(4, "in test_get_inner_html()")
         html_filename = "simple-window-dimensions.html"
         html_path = resolve_mezcla_path(html_filename)
         url = ("file:" + system.absolute_path(html_path))
@@ -286,7 +303,7 @@ class TestHtmlUtils(TestWrapper):
         """Some sanity checks on URLs for ScrappyCito, LLC and Tom O'Hara's consulting.
         Note: www.scrappycito.com should be avoided and www.tomasohara.trade used instead.
         """
-        debug.trace(4, f"TestIt.test_scrappycito_urls(); self={self}")
+        debug.trace(4, "in test_scrappycito_urls()")
         self.do_assert("scrappycito.com" in self.scrappycito_url)
         self.do_assert("scrappycito.com" not in self.scrappycito_like_url,
                        f"The production server should not be used in tests: {self.scrappycito_url}")        
@@ -295,9 +312,10 @@ class TestHtmlUtils(TestWrapper):
 
     def test_main_url_content(self):
         """Make sure expected web content at scrappycito-like and tomasohara.trade[-like] URLs"""
-        debug.trace(4, f"TestIt.test_main_url_content(); self={self}")
+        debug.trace(4, "in test_main_url_content()")
         content = THE_MODULE.download_web_document(self.scrappycito_like_url)
         assert "Welcome to ScrappyCito" in content
+        self.temp_disable_certificate(self.tomasohara_trade_url)
         content = THE_MODULE.download_web_document(self.tomasohara_trade_url)
         assert "Little Scrap" in content
         
@@ -322,7 +340,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.xfail                   # TODO: remove xfail
     def test_get_inner_html_alt(self):
         """Alternative test of get_inner_html"""
-        debug.trace(4, f"TestIt.test_get_inner_html_alt(); self={self}")
+        debug.trace(4, "in test_get_inner_html_alt()")
         debug.assertion("scrappycito.com" not in self.scrappycito_like_url,
                         f"The production server should not be used in tests: {self.scrappycito_url}")
         regular_output = THE_MODULE.download_web_document(self.scrappycito_like_url)
@@ -334,7 +352,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.xfail                   # TODO: remove xfail
     def test_run_script_for_inner_html(self):
         """Test of getting inner HTML via script invocation"""
-        debug.trace(4, f"TestIt.test_run_script_for_inner_html(); self={self}")
+        debug.trace(4, "in test_run_script_for_inner_html()")
         temp_file = self.temp_file
         self.temp_file = temp_file + "-regular"
         regular_output = self.run_script(options=f"--stdout {self.scrappycito_like_url}")
@@ -347,7 +365,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.xfail                   # TODO: remove xfail
     def test_document_ready(self):
         """Ensure document_ready() works as expected"""
-        debug.trace(4, "test_document_ready()")
+        debug.trace(4, "in test_document_ready()")
         google_search_ready = THE_MODULE.document_ready("https://www.google.com")
         self.do_assert(google_search_ready)
         ## TEST:
@@ -359,19 +377,19 @@ class TestHtmlUtils(TestWrapper):
 
     def test_escape_html_value(self):
         """Ensure escape_html_value() works as expected"""
-        debug.trace(4, "test_escape_html_value()")
+        debug.trace(4, "in test_escape_html_value()")
         assert THE_MODULE.escape_html_value("<2/") == "&lt;2/"
         assert THE_MODULE.escape_html_value("Joe's hat") == "Joe&#x27;s hat"
 
     def test_unescape_html_value(self):
         """Ensure unescape_html_value() works as expected"""
-        debug.trace(4, "test_unescape_html_value()")
+        debug.trace(4, "in test_unescape_html_value()")
         assert THE_MODULE.unescape_html_value("&lt;2/") == "<2/"
         assert THE_MODULE.unescape_html_value("Joe&#x27;s hat") == "Joe's hat"
 
     def test_escape_hash_value(self):
         """Ensure escape_hash_value() works as expected"""
-        debug.trace(4, "test_escape_hash_value()")
+        debug.trace(4, "in test_escape_hash_value()")
         hash_table = {
             'content-type': 'multipart/form-data;\n',
             'name': 'description'
@@ -380,7 +398,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test_get_param_dict(self):
         """Ensure get_param_dict() works as expected"""
-        debug.trace(4, "test_get_param_dict()")
+        debug.trace(4, "in test_get_param_dict()")
         THE_MODULE.user_parameters = {
             'https-port': '443',
             'not-found-status': '404',
@@ -391,7 +409,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test_set_param_dict(self):
         """Ensure set_param_dict() works as expected"""
-        debug.trace(4, "test_set_param_dict()")
+        debug.trace(4, "in test_set_param_dict()")
         THE_MODULE.user_parameters = {
             'not-found-status': '404',
             'redirect-status': '302'
@@ -404,7 +422,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test_get_url_param(self):
         """Ensure get_url_param() works as expected"""
-        debug.trace(4, "test_get_url_param()")
+        debug.trace(4, "in test_get_url_param()")
         THE_MODULE.user_parameters = {
             'not-found-status': '404',
             'redirect-status': '302',
@@ -417,7 +435,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test_get_url_param_checkbox_spec(self):
         """Ensure get_url_param_checkbox_spec() works as expected"""
-        debug.trace(4, "test_get_url_param_checkbox_spec()")
+        debug.trace(4, "in test_get_url_param_checkbox_spec()")
         param_dict = {"check_1_on": "on",  "check_3_on": "True",  "check_5_on": 1,
                       "check_2_off": "off", "check_4_off": False, "check_6_off": None}
 
@@ -434,25 +452,25 @@ class TestHtmlUtils(TestWrapper):
 
     def test_get_url_parameter_bool(self):
         """Ensure get_url_parameter_bool() works as expected"""
-        debug.trace(4, "test_get_url_parameter_bool()")
+        debug.trace(4, "in test_get_url_parameter_bool()")
         assert THE_MODULE.get_url_parameter_bool("abc", False, { "abc": "on" })
         assert THE_MODULE.get_url_param_bool("abc", False, { "abc": "True" })
 
     def test_get_url_parameter_int(self):
         """Ensure get_url_parameter_int() works as expected"""
-        debug.trace(4, "test_get_url_parameter_int()")
+        debug.trace(4, "in test_get_url_parameter_int()")
         assert THE_MODULE.get_url_parameter_int("abc", 0, { "abc": "123" }) == 123
         assert THE_MODULE.get_url_parameter_int("abc", 0, { "abc": "123.4" }) == 0
         assert THE_MODULE.get_url_parameter_int("abc", 0, { "abc": "not int" }) == 0
 
     def test_fix_url_parameters(self):
         """Ensure fix_url_parameters() works as expected"""
-        debug.trace(4, "test_fix_url_parameters()")
+        debug.trace(4, "in test_fix_url_parameters()")
         assert THE_MODULE.fix_url_parameters({'w_v':[7, 8], 'h_v':10}) == {'w-v':8, 'h-v':10}
 
     def test_expand_misc_param(self):
         """Ensure expand_misc_param() works as expected"""
-        debug.trace(4, "test_expand_misc_param()")
+        debug.trace(4, "in test_expand_misc_param()")
         misc_dict = {
             'x': 1,
             'y': 2,
@@ -469,7 +487,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test__read_file(self):
         """Ensure _read_file() works as expected"""
-        debug.trace(4, "test__read_file()")
+        debug.trace(4, "in test__read_file()")
 
         # test valid file
         temp_file = self.get_temp_file()
@@ -492,7 +510,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test__write_file(self):
         """Ensure _write_file() works as expected"""
-        debug.trace(4, "test__write_file()")
+        debug.trace(4, "in test__write_file()")
         # Test normal usage
         filename = self.get_temp_file()
         THE_MODULE._write_file(filename, "it", as_binary=False)
@@ -521,16 +539,18 @@ class TestHtmlUtils(TestWrapper):
         
     def test_old_download_web_document(self):
         """Test old_download_web_document() over good downloads"""
+        debug.trace(4, "in test_old_download_web_document()")
         self.check_download_web_document(download_func=THE_MODULE.old_download_web_document)
 
     @pytest.mark.skipif(cm.SKIP_EXPECTED_ERRORS, reason=cm.SKIP_EXPECTED_REASON)
     def test_bad_old_download_web_document(self):
         """Test old_download_web_document() over bad downloads"""
+        debug.trace(4, "in test_bad_old_download_web_document()")
         self.check_bad_download_web_document(download_func=THE_MODULE.old_download_web_document)
 
     def test_download_web_document(self):
         """Test download_web_document() over good downloads"""
-        debug.trace(4, "test_download_web_document()")
+        debug.trace(4, "in test_download_web_document()")
         ## NOTE: Wikipedia/WikiMedia complaining about robots (even though single document access)
         ## during GitHub actions run. See https://wikitech.wikimedia.org/wiki/Robot_policy.
         ## TODO2: use website accessible to all team members
@@ -539,12 +559,12 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(cm.SKIP_EXPECTED_ERRORS, reason=cm.SKIP_EXPECTED_REASON)
     def test_bad_download_web_document(self):
         """Test download_web_document() over bad downloads"""
-        debug.trace(4, "test_download_web_document()")
+        debug.trace(4, "in test_bad_download_web_document()")
         self.check_bad_download_web_document(download_func=THE_MODULE.download_web_document)
 
     def test_alt_download_html_document(self):
         """Ensure alt_download_html_document() works as expected"""
-        debug.trace(4, "test_alt_download_html_document()")
+        debug.trace(4, "in test_alt_download_html_document()")
         assert "Google" in THE_MODULE.alt_download_html_document("www.google.com")
         ## TODO2: use website accessible to all team members
         self.temp_disable_certificate(self.tomasohara_trade_like_url)
@@ -552,7 +572,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test_download_html_document(self):
         """Ensure download_html_document() works as expected"""
-        debug.trace(4, "test_download_html_document()")
+        debug.trace(4, "in test_download_html_document()")
 
         # Set tmp_dir and filename for testing
         tmp_dir = self.get_temp_dir()
@@ -582,7 +602,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test_download_binary_file(self):
         """Ensure download_binary_file() works as expected"""
-        debug.trace(4, "test_download_binary_file()")
+        debug.trace(4, "in test_download_binary_file()")
         self.temp_disable_certificate(self.tomasohara_trade_like_url)
         binary_doc = THE_MODULE.download_binary_file(url=self.tomasohara_trade_like_url)
         non_binary_doc = THE_MODULE.download_web_document(url=self.tomasohara_trade_like_url)
@@ -592,20 +612,20 @@ class TestHtmlUtils(TestWrapper):
 
     def test_retrieve_web_document(self):
         """Ensure retrieve_web_document() works as expected"""
-        debug.trace(4, "test_retrieve_web_document()")
+        debug.trace(4, "in test_retrieve_web_document()")
         self.temp_disable_certificate(self.tomasohara_trade_like_url)
         assert my_re.search("Scrappy.*Cito", THE_MODULE.retrieve_web_document(self.tomasohara_trade_like_url))
 
     def test_init_BeautifulSoup(self):
         """Ensure init_BeautifulSoup() works as expected"""
-        debug.trace(4, "test_init_BeautifulSoup()")
+        debug.trace(4, "in test_init_BeautifulSoup()")
         THE_MODULE.BeautifulSoup = None
         THE_MODULE.init_BeautifulSoup()
         assert THE_MODULE.BeautifulSoup
     
     def test_extract_html_link(self):
         """Ensure extract_html_link() works as expected"""
-        debug.trace(4, "test_extract_html_link()")
+        debug.trace(4, "in test_extract_html_link()")
 
         url = "https://www.example.com"
         html = (
@@ -646,6 +666,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail                   # TODO: remove xfail
     def test_get_inner_html_type_hints(self):
+        debug.trace(4, "in test_get_inner_html_type_hints()")
         URL_VALID = "https://duckduckgo.com"
         URL_INVALID = "duckduckgo.com"
         assert THE_MODULE.get_inner_html(URL_VALID)
@@ -654,6 +675,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_SELENIUM, reason=SKIP_SELENIUM_REASON)
     @pytest.mark.xfail                   # TODO: remove xfail
     def test_get_inner_text_alt(self):
+        debug.trace(4, "in test_get_inner_text_alt()")
         URL_VALID = "https://duckduckgo.com"
         URL_INVALID = "duckduckgo.com"
         inner_text_valid = THE_MODULE.get_inner_text(URL_VALID)
@@ -666,6 +688,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.xfail                   # TODO: remove xfail
     def test_document_ready_alt(self):
         """Verify document_ready for simple sites"""
+        debug.trace(4, "in test_document_ready_alt()")
         ## TODO2: merge with test_document_ready; use simple site (not production web search)
         URL_VALID = "https://duckduckgo.com"
         assert (THE_MODULE.document_ready(URL_VALID))
@@ -714,7 +737,7 @@ class TestHtmlUtils(TestWrapper):
         #    https://en.wikipedia.org/wiki/16K_resolution
         # It is comparable to four 4k monitors. Also see
         #    https://en.wikipedia.org/wiki/Display_resolution_standards
-        debug.trace(4, "test_browser_dimensions()")
+        debug.trace(4, "in test_browser_dimensions()")
         assert self.check_browser_dimensions(3840, 2160, "4k")
         assert self.check_browser_dimensions(7680, 4320, "8k")
         assert self.check_browser_dimensions(15360, 8640, "16k")
@@ -724,7 +747,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.xfail                   # TODO: remove xfail
     def test_wait_until_ready(self):
         """Verify that wait_until_ready for simple web page with JavaScript"""
-        debug.trace(4, "test_wait_until_ready()")
+        debug.trace(4, "in test_wait_until_ready()")
         self.patch_trace_level(5)
         THE_MODULE.wait_until_ready(self.dimensions_url)
         captured = self.get_stderr()
@@ -735,7 +758,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.xfail                   # TODO: remove xfail
     def test_browser_command(self):
         """Verify that browser_command works for simple command"""
-        debug.trace(4, "test_browser_command()")
+        debug.trace(4, "in test_browser_command()")
         title = THE_MODULE.browser_command(url=self.dimensions_url,
                                            command="return document.title;")
         # ex: "Simple window dimensions"
@@ -745,7 +768,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.xfail                   # TODO: remove xfail
     def test_selenium_function(self):
         """Verify that selenium_function works for simple function call"""
-        debug.trace(4, "test_selenium_function()")
+        debug.trace(4, "in test_selenium_function()")
         result = THE_MODULE.selenium_function(url=self.dimensions_url,
                                               call="set_window_rect(width=123, height=123)")
         # ex: {'x': 0, 'y': 0, 'width': 450, 'height': 123}
@@ -755,6 +778,7 @@ class TestHtmlUtils(TestWrapper):
         assert my_re.search(r"'height': \d+", str(result))
 
     def test_set_param_dict_alt(self):
+        debug.trace(4, "in test_set_param_dict_alt()")
         param_dict = {
             1: "a+b+c",
             2: "a%2b%2c%2"
@@ -765,6 +789,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail                   # TODO: remove xfail
     def test_set_param_dict_type_hints(self):
+        debug.trace(4, "in test_set_param_dict_type_hints()")
         param_dict = str({1: "a+b+c", 2: "a%2b%2c%2"})
         THE_MODULE.set_param_dict(param_dict)
         assert not isinstance(THE_MODULE.user_parameters, dict)
@@ -773,6 +798,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail    
     def test_get_param_dict_type_hints(self):
+        debug.trace(4, "in test_get_param_dict_type_hints()")
         param_dict = str({
             "p1": "a+b+c",
             "p2": "a%2b%2c%2"
@@ -783,6 +809,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail    
     def test_get_url_param_type_hints(self):
+        debug.trace(4, "in test_get_url_param_type_hints()")
         param_dict = {
             "name": "Terry",
             "age": "30"
@@ -801,6 +828,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail    
     def test_get_url_text_type_hints(self):
+        debug.trace(4, "in test_get_url_text_type_hints()")
         param_dict = {
             "name": "Alice",
             "age": 28,
@@ -824,6 +852,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail    
     def test_get_url_param_checkbox_spec_type_hints(self):
+        debug.trace(4, "in test_get_url_param_checkbox_spec_type_hints()")
         name = "param"
         default_value = ""
         param_dict = {name: "on"}
@@ -841,6 +870,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail    
     def test_get_url_parameter_value_type_hints(self):
+        debug.trace(4, "in test_get_url_parameter_value_type_hints()")
         param = "param"
         default_value = ""
         param_dict = {param: ["on", "off", "neutral"]}
@@ -858,6 +888,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail    
     def test_get_url_parameter_bool_type_hints(self):
+        debug.trace(4, "in test_get_url_parameter_bool_type_hints()")
         param = "param"
         default_value = False
         param_dict = {param: "on"}
@@ -876,6 +907,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail    
     def test_get_url_parameter_int_type_hints(self):
+        debug.trace(4, "in test_get_url_parameter_int_type_hints()")
         param = "param"
         default_value = 0
         param_dict = {param: 9}
@@ -893,6 +925,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail    
     def test_get_url_parameter_float_type_hints(self):
+        debug.trace(4, "in test_get_url_parameter_float_type_hints()")
         param = "param"
         default_value = 0.0
         param_dict = {param: 17.38}
@@ -910,6 +943,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail 
     def test_fix_url_parameters_type_hints(self):
+        debug.trace(4, "in test_fix_url_parameters_type_hints()")
         param = "param"
         param_dict = {param: [17.38, 19.45, 88.88, 16.09]}
 
@@ -934,6 +968,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail    
     def test_expand_misc_param_type_hints(self):
+        debug.trace(4, "in test_expand_misc_param_type_hints()")
         misc_dict = {'x': 1, 'y': 2, 'z': 'a=3, b=4'}
         param_name = "z"
         param_dict = {"a":"3", "b":"4"}
@@ -951,6 +986,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail                   # TODO: remove xfail
     def test__read_file_type_hints(self):
+        debug.trace(4, "in test__read_file_type_hints()")
         contents = "Hello World"
         filename = self.create_temp_file(contents)
         as_binary = False
@@ -963,6 +999,7 @@ class TestHtmlUtils(TestWrapper):
     @pytest.mark.skipif(SKIP_HINT_TESTS, reason=SKIP_HINT_REASON)
     @pytest.mark.xfail                   # TODO: remove xfail
     def test__write_file_type_hints(self):
+        debug.trace(4, "in test__write_file_type_hints()")
         data = "Hello World"
         filename = self.create_temp_file(contents="")
         as_binary = False
@@ -976,6 +1013,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test_format_checkbox(self):
         """Verify simple format_checkbox usage"""
+        debug.trace(4, "in test_format_checkbox()")
         # ex: <input type='hidden' name='fubar' value='off'><label id='fubar-label-id' >Fubar?<input type='checkbox' id='fubar-id' name='fubar'   ></label>"
         field_spec = THE_MODULE.format_checkbox("fubar")
         assert my_re.search(r"<input type='hidden'\s*name='fubar'\s*value='off'><label\s*id='fubar-label-id'\s*>Fubar\?&nbsp;<input\s*type='checkbox'\s*id='fubar-id'\s*name='fubar'\s*></label>",
@@ -986,6 +1024,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test_format_input_field(self):
         """Verify simple format_input_field usage"""
+        debug.trace(4, "in test_format_input_field()")
         ## HACK: ensures that single quotes used in tested result
         #
         field_spec = THE_MODULE.format_input_field("first", label="First:").replace('"', "'")
@@ -1002,12 +1041,13 @@ class TestHtmlUtils(TestWrapper):
         
     def test_format_url_param(self):
         """Verify format_url_param"""
+        debug.trace(4, "in test_format_url_param()")
         THE_MODULE.set_param_dict({"f": "'my dog's fleas'"})
         assert THE_MODULE.format_url_param("f") == '&#x27;my dog&#x27;s fleas&#x27;'
         
     def test_extract_html_images(self):
         """Ensure extract_html_images works as expected"""
-        debug.trace(4, "test_extract_html_images()")
+        debug.trace(4, "in test_extract_html_images()")
 
         url = 'example.com'
         html = (
@@ -1035,7 +1075,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test_html_to_text(self):
         """Ensure html_to_text works as expected"""
-        debug.trace(4, "test_html_to_text()")
+        debug.trace(4, "in test_html_to_text()")
         html_path = resolve_mezcla_path(DIMENSIONS_HTML_FILENAME)
         html = system.read_file(html_path)
         text = THE_MODULE.html_to_text(html)
@@ -1043,7 +1083,7 @@ class TestHtmlUtils(TestWrapper):
 
     def test_format_html_message(self):
         """Ensure html_to_text works as expected"""
-        debug.trace(4, "test_html_to_text()")
+        debug.trace(4, "in test_format_html_message()")
         html = THE_MODULE.format_html_message("hola", text="josé")
         assert html == "<html lang='en'>  <head>    <title>hola</title>  </head>  <body>    <h3>hola<h3>    josé  </body></html>"
 
