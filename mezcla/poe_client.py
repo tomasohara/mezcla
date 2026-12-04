@@ -58,8 +58,12 @@ POE_TIMEOUT = system.getenv_float(
     "POE_TIMEOUT", 30,
     desc="Timeout for POE API call")
 POE_IMAGE_MODEL = system.getenv_value(
-    "POE_IMAGE_MODEL", "Nano-Banana-2-Lite",
+    ## OLD: "POE_IMAGE_MODEL", "Nano-Banana-2-Lite",
+    "POE_IMAGE_MODEL", "GPT-Image-2",
     desc="Default model (i.e., bot) for POE image generation")
+POE_IMAGE_QUALITY = system.getenv_value(
+    "POE_IMAGE_QUALITY", "low",
+    desc="Default quality for POE image generation")
 POE_IMAGE_TIMEOUT = system.getenv_float(
     "POE_IMAGE_TIMEOUT", 120,
     desc="Timeout for POE image generation API call")
@@ -397,8 +401,11 @@ class POEClient:
         debug.trace(5, f"download_image() => {gh.elide(result)!r}")
         return result
 
+    ## OLD:
+    ## def generate_image(self, prompt: str, model: Optional[str] = None, image_b64: Optional[str] = None,
+    ## timeout: Optional[float] = None, **kwargs) -> List[str]:
     def generate_image(self, prompt: str, model: Optional[str] = None, image_b64: Optional[str] = None,
-                       timeout: Optional[float] = None, **kwargs) -> List[str]:
+                       timeout: Optional[float] = None, quality: Optional[str] = None, **kwargs) -> List[str]:
         """
         Generate image(s) for the prompt via image bot, optionally based on input image.
 
@@ -406,6 +413,7 @@ class POEClient:
             prompt (str): Description of the desired image (or of the edit for input image).
             model (Optional[str]): The name of the image bot (uses POE_IMAGE_MODEL if None).
             image_b64 (Optional[str]): Input image as base64, optionally as data URL.
+            quality (Optional[str]): Image quality tier (e.g., "low", "medium", or "high").
             timeout (Optional[float]): Timeout in seconds (uses POE_IMAGE_TIMEOUT if None).
             **kwargs: Bot-specific parameters (e.g., aspect_ratio="16:9").
 
@@ -414,10 +422,12 @@ class POEClient:
             empty if none generated (e.g., prompt rejected).
         """
         # Added via Claude Code using Claude Fable 5.2
-        debug.trace_expr(6, prompt, model, gh.elide(image_b64), timeout, kwargs,
+        debug.trace_expr(6, prompt, model, gh.elide(image_b64), quality, timeout, kwargs,
                          prefix="in generate_image: ")
         if model is None:
             model = POE_IMAGE_MODEL
+        if quality is None:
+            quality = POE_IMAGE_QUALITY
         if timeout is None:
             timeout = POE_IMAGE_TIMEOUT
 
@@ -435,6 +445,8 @@ class POEClient:
             "stream": False,
             **kwargs
         }
+        if quality is not None:
+            payload["quality"] = quality
         response = self._send_request("chat/completions", payload, timeout=timeout)
 
         # Extract the image links from response text and download them
