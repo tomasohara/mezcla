@@ -22,8 +22,9 @@
 export MIN_DEBUG_LEVEL=4                # use detailed tracing
 ##
 ## TEMP:
-## export DEBUG_LEVEL=6                 # use "quite detailed" tracing
-## export SUB_DEBUG_LEVEL=6             # for sub-process scripts invoked via gh.run
+##
+export DEBUG_LEVEL=6                 # use "quite detailed" tracing
+export SUB_DEBUG_LEVEL=6             # for sub-process scripts invoked via gh.run
 
 # Override settings if under testing VM
 # Note:
