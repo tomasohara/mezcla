@@ -1255,11 +1255,16 @@ if __debug__:
             pre = post = ""
             if para_mode_tracing:
                 pre = post = "\n"
+            # note: traces environment as reduced list if verbose (5) and as is with quite_detailed (6)
+            _env_keys = (None if trace_level < VERBOSE else sorted(dict(os.environ).keys()))
+            ## NOTE: maldito python's crippled lambda requires extra parenthesis with walrus assignment operator
+            ## TODO3: self.code(VERBOSE, lambda: (_env_keys := sorted(dict(os.environ).keys())))
             self.trace_fmt(VERBOSE, "{pre}environment: {{\n\t{env}\n}}{post}",
-                      env="\n\t".join([(k + ': ' + format_value(os.environ[k]))
-                                       for k in sorted(dict(os.environ))]),
-                      pre=pre, post=post, max_len=4096)
-            self.trace_values(QUITE_DETAILED, os.environ, "os.environ")
+                           env="\n\t".join([(k + ': ' + format_value(os.environ[k]))
+                                            for k in _env_keys]),
+                           pre=pre, post=post, max_len=4096)
+            ## OLD: self.trace_values(QUITE_DETAILED, os.environ, "os.environ")
+            self.code(QUITE_DETAILED, lambda: trace_values(1, {k: os.environ[k] for k in _env_keys}, "os.environ"))
 
             # Likewise show additional information during verbose debug tracing
             # Note: use debug.trace_current_context() in client module to show module-specific globals like __name__
