@@ -174,4 +174,5 @@ jobs:
         run: |
           ## TODO???: put repo under /mnt/local-mezcla and installed version under /home/mezcla
           # note: no --env-file used (unlike act.yml)
+          ## TODO2: rework so that run_tests.bash invocation specified here for easier maintenance
           docker run --rm --mount type=bind,source="$(pwd)",target=/home/mezcla mezcla-dev
