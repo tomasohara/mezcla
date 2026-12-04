@@ -109,15 +109,20 @@ class TestIt(TestWrapper):
             poe, "_send_request",
             lambda endpoint, payload=None, **kwargs: (requests.append((endpoint, payload)) or response))
         self.monkeypatch.setattr(poe, "download_image", lambda url, timeout=None: b"image-data")
-        images = poe.generate_image("a fox", model="mock-bot", image_b64="aW1hZ2U=", aspect_ratio="16:9")
+        images = poe.generate_image("a fox", model="mock-bot", image_b64="aW1hZ2U=",
+                                     quality="high", aspect_ratio="16:9")
         self.do_assert([base64.b64decode(image) for image in images] == [b"image-data"])
         (endpoint, payload) = requests[0]
         self.do_assert(endpoint == "chat/completions")
-        self.do_assert((payload["model"] == "mock-bot") and (payload["aspect_ratio"] == "16:9"))
+        self.do_assert((payload["model"] == "mock-bot")
+                       and (payload["aspect_ratio"] == "16:9")
+                       and (payload["quality"] == "high"))
         self.do_assert(not payload["stream"])
         content = payload["messages"][0]["content"]
         self.do_assert(content[0] == {"type": "text", "text": "a fox"})
         self.do_assert(content[1]["image_url"]["url"] == "data:image/png;base64,aW1hZ2U=")
+        poe.generate_image("a fox", model="mock-bot")
+        self.do_assert(requests[1][1]["quality"] == THE_MODULE.POE_IMAGE_QUALITY)
         return
 
     @pytest.mark.skipif(NO_POE_API, reason=NO_POE_REASON)
