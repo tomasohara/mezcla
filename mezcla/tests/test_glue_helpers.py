@@ -14,6 +14,7 @@
 # TODO3
 # - Flag tests that assume Unix (posix).
 #
+## UPDATE 2026-12-04: fix test_01_data_file
 ## UPDATE 2026-12-03: rework subprocess_run result check
 ## UPDATE: fixes test_my_Popen and adds SKIP_EXPECTED_ERRORS
 
@@ -57,15 +58,27 @@ class TestGlueHelpers(TestWrapper):      ## TODO: (TestWrapper)
     ## DEBUG: @trap_exception            # TODO: remove when debugged
     def test_01_data_file(self):
         """Tests run_script w/ data file"""
+        # Note: glue_helper.py is strictly a library module, but it includes a usage
+        # statement showing an example usage.
         # Warning: see notes above about potential issues with run_script-based tests.
         debug.trace(4, f"TestIt.test_01_data_file(); self={self}")
-        self.patch_trace_level(5) 
+        ## BAD: self.patch_trace_level(2)
         data = ["item1", "item2"]
         system.write_lines(self.temp_file, data)
-        output = self.run_script(options="--help", data_file=self.temp_file)
-        self.do_assert(my_re.search(r"gluing.*scripts", output))
+        with self.monkeypatch.context() as monkeypatch_context:
+            monkeypatch_context.setattr(debug, "trace_level", 2)
+            monkeypatch_context.setenv("DEBUG_LEVEL", "5")
+            output = self.run_script(options="--help", data_file=self.temp_file,
+                                     env_options="DEBUG_LEVEL=5")
+        assert my_re.search(r"gluing.*scripts", output)
         captured = self.get_stderr()
-        self.do_assert(my_re.search(r"not.*intended", captured))
+        assert "TestGlueHelpers.test_01_data_file" in captured
+        log_contents = system.read_file(self.temp_file + ".log")
+        with self.capsys.disabled():
+            debug.trace_expr(5, output, len(output))
+            debug.trace_expr(5, captured, len(captured))
+            debug.trace_expr(5, log_contents, len(log_contents))
+        assert my_re.search(r"not.*intended", log_contents)
         return
 
     def test_get_temp_file(self):
