@@ -64,6 +64,7 @@
 # - Add exception handling throughout (e.g., more in trace_object).
 # - Apply format_value consistently.
 #
+## UPDATE 2026-12-03: simplify sorted env tracing, etc.
 ## UPDATE 2026-12-03: traces key obfuscation settings
 ## UPDATE 31 Aug 26: trace_values optionally coerces single values
 ## UPDATE 14 Oct 26: sensitive values like API keys are obfuscated in trace output
@@ -1256,19 +1257,19 @@ if __debug__:
             if para_mode_tracing:
                 pre = post = "\n"
             # note: traces environment as reduced list if verbose (5) and as is with quite_detailed (6)
-            _env_keys = (None if trace_level < VERBOSE else sorted(dict(os.environ).keys()))
-            ## NOTE: maldito python's crippled lambda requires extra parenthesis with walrus assignment operator
-            ## TODO3: self.code(VERBOSE, lambda: (_env_keys := sorted(dict(os.environ).keys())))
-            self.trace_fmt(VERBOSE, "{pre}environment: {{\n\t{env}\n}}{post}",
-                           env="\n\t".join([(k + ': ' + format_value(os.environ[k]))
-                                            for k in _env_keys]),
-                           pre=pre, post=post, max_len=4096)
-            ## OLD: self.trace_values(QUITE_DETAILED, os.environ, "os.environ")
-            self.code(QUITE_DETAILED, lambda: trace_values(1, {k: os.environ[k] for k in _env_keys}, "os.environ"))
+            if trace_level >= VERBOSE:
+                _env_keys = sorted(dict(os.environ).keys())
+                self.trace_fmt(1, "{pre}environment: {{\n\t{env}\n}}{post}",
+                               env="\n\t".join([(k + ': ' + format_value(os.environ[k]))
+                                                for k in _env_keys]),
+                               pre=pre, post=post, max_len=4096)
+                self.code(QUITE_DETAILED,
+                          lambda: trace_values(1, {k: os.environ[k]
+                                                   for k in _env_keys}, "os.environ"))
 
-            # Likewise show additional information during verbose debug tracing
-            # Note: use debug.trace_current_context() in client module to show module-specific globals like __name__
-            self.trace_expr(MOST_DETAILED, globals(), max_len=65536)
+                # Likewise show additional information during verbose debug tracing
+                # Note: use debug.trace_current_context() in client module to show module-specific globals like __name__
+                self.trace_values(MOST_DETAILED, globals(), "globals")
 
             # Register to show shuttdown time and elapsed seconds
             # note: atexit support is enabled by default unless DEBUG_FILE used (n.b., cleanup issues)
