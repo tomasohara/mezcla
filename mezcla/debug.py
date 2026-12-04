@@ -64,6 +64,7 @@
 # - Add exception handling throughout (e.g., more in trace_object).
 # - Apply format_value consistently.
 #
+## UPDATE 2026-12-03: traces key obfuscation settings
 ## UPDATE 31 Aug 26: trace_values optionally coerces single values
 ## UPDATE 14 Oct 26: sensitive values like API keys are obfuscated in trace output
 ##   (e.g., environment variables with KEY or TOKEN in name; see register_sensitive_value).
@@ -1168,6 +1169,7 @@ if __debug__:
 
         def debug_init(self, force: Optional[bool] = False) -> None:
             """Debug-only initialization"""
+            ## TODO3?: make a static method
             global time_start
             if (time_start > 0 and not force):
                 ## TODO3: track down source of re-init
@@ -1243,6 +1245,11 @@ if __debug__:
                     self.trace(3, "FYI: Unable to load introspection")
                     self.trace_exception(6, "loading introspection")
 
+            # Mention when trace is obfuscated
+            if OBFUSCATE_SENSITIVE:
+                 self.trace_expr(DETAILED, "FYI: keys are being obfuscated: disable via OBFUSCATE_SENSITIVE=0")
+            self.trace_expr(DETAILED, OBFUSCATE_SENSITIVE, SENSITIVE_OBFUSCATION_RATIO, SENSITIVE_NAME_REGEX, NON_SENSITIVE_NAME_REGEX, MIN_SENSITIVE_LEN, OBFUSCATION_CHAR)
+                    
             # Show additional information when detailed debugging
             # TODO: sort keys to facilate comparisons of log files
             pre = post = ""
@@ -1596,6 +1603,7 @@ def _getenv_int(name: str, default_value: int) -> int:
 # Note: Values are partly shown so that one can tell which key was used without
 # full exposure (e.g., "AIzaT.............................mnopq").
 # Change facilitated by Claude Code using model Claude Opus 5.5 (claude-opus-5-5).
+## TODO3: put in DebugWrapper.init
 
 OBFUSCATE_SENSITIVE = _getenv_bool("OBFUSCATE_SENSITIVE", True)
 SENSITIVE_OBFUSCATION_RATIO = float(os.environ.get("SENSITIVE_OBFUSCATION_RATIO") or 0.75)
@@ -1659,6 +1667,7 @@ def register_sensitive_environment(environ: Optional[Mapping] = None) -> None:
 def mask_sensitive(text: Any) -> Any:
     """Return TEXT with registered sensitive values obfuscated (non-strings returned as is)"""
     # EX: register_sensitive_value("12345678901234567890abcde"); mask_sensitive("key=12345678901234567890abcde") => "key=123...................cde"
+    ## TODO3: add heuristics for detecting likely key (e.g., string with 20 consecutive upper and lower letters, numbers (with mix each)
     result = text
     if (OBFUSCATE_SENSITIVE and sensitive_values and isinstance(text, str)):
         # note: longest first in case of overlap
