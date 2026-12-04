@@ -245,7 +245,8 @@ def run_tests(thresholds: Dict[str, float]) -> int:
         # Run tests for the test
         pytest_options = (PYTEST_OPTIONS or "")
         cmd = f"pytest {pytest_options} {test_path}"
-        run_result = gh.subprocess_run(cmd, capture_output=True)
+        ## BAD: run_result = gh.subprocess_run(cmd, capture_output=True)
+        run_result = gh.subprocess_run(cmd, capture_output=True, text=True)
         debug.trace_object(6, run_result)
         failed_tests = len(my_re.findall(r"FAILED", run_result.stdout))
         debug.assertion(failed_tests <= total_tests)
