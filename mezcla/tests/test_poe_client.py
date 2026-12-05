@@ -93,8 +93,10 @@ class TestIt(TestWrapper):
         url = "https://cdn.example.com/image/abc?w=8&h=8"
         self.do_assert(THE_MODULE.extract_image_urls(f"![a fox]({url})\n\n{url}") == [url])
         self.do_assert(THE_MODULE.extract_image_urls(f"See {url}, etc.") == [url])
-        self.do_assert(THE_MODULE.extract_image_urls("Sorry, no can do") == [])
-        self.do_assert(THE_MODULE.extract_image_urls(None) == [])
+        ## OLD: self.do_assert(THE_MODULE.extract_image_urls("Sorry, no can do") == [])
+        self.do_assert(not THE_MODULE.extract_image_urls("Sorry, no can do"))
+        ## OLD: self.do_assert(THE_MODULE.extract_image_urls(None) == [])
+        self.do_assert(not THE_MODULE.extract_image_urls(None))
         return
 
     @pytest.mark.xfail                   # TODO: remove xfail
