@@ -61,8 +61,13 @@ POE_IMAGE_MODEL = system.getenv_value(
     ## OLD: "POE_IMAGE_MODEL", "Nano-Banana-2-Lite",
     "POE_IMAGE_MODEL", "GPT-Image-2",
     desc="Default model (i.e., bot) for POE image generation")
+## OLD:
+## POE_IMAGE_QUALITY = system.getenv_value(
+##     "POE_IMAGE_QUALITY", "low",
+##     desc="Default quality for POE image generation")
+IS_GPT_IMAGE_MODEL = bool(my_re.search("GPT-Image", POE_MODEL, flags=my_re.IGNORECASE) if POE_MODEL else False)
 POE_IMAGE_QUALITY = system.getenv_value(
-    "POE_IMAGE_QUALITY", "low",
+    "POE_IMAGE_QUALITY", ("low" if IS_GPT_IMAGE_MODEL else None),
     desc="Default quality for POE image generation")
 POE_IMAGE_TIMEOUT = system.getenv_float(
     "POE_IMAGE_TIMEOUT", 120,
