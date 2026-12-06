@@ -65,7 +65,8 @@ POE_IMAGE_MODEL = system.getenv_value(
 ## POE_IMAGE_QUALITY = system.getenv_value(
 ##     "POE_IMAGE_QUALITY", "low",
 ##     desc="Default quality for POE image generation")
-IS_GPT_IMAGE_MODEL = bool(my_re.search("GPT-Image", POE_MODEL, flags=my_re.IGNORECASE) if POE_MODEL else False)
+## BAD: IS_GPT_IMAGE_MODEL = bool(my_re.search("GPT-Image", POE_MODEL, flags=my_re.IGNORECASE) if POE_MODEL else False)
+IS_GPT_IMAGE_MODEL = bool(my_re.search("GPT-Image", POE_IMAGE_MODEL, flags=my_re.IGNORECASE) if POE_IMAGE_MODEL else False)
 POE_IMAGE_QUALITY = system.getenv_value(
     "POE_IMAGE_QUALITY", ("low" if IS_GPT_IMAGE_MODEL else None),
     desc="Default quality for POE image generation")
