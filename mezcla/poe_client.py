@@ -32,12 +32,14 @@ OPENAI_IMAGE_QUALITY configure the OpenAI models and image quality.
 POE_TIMEOUT and POE_IMAGE_TIMEOUT apply to both providers.
 For programmatic use, select OpenAI with POEClient(provider="openai").
 Use --image-quality to override the provider's default image quality.
+Use --reference-image with --image-file to edit an existing image.
 """
 
 # Standard modules
 from typing import Any, Dict, Optional, List
 import base64
 import json
+import mimetypes
 
 # Installed modules
 import requests
@@ -117,6 +119,27 @@ def extract_image_urls(content: str) -> List[str]:
     result = list(dict.fromkeys(url.rstrip(".,;:") for url in urls))
     debug.trace(6, f"extract_image_urls({content!r}) => {result}")
     return result
+
+
+def image_file_data_url(filename: str) -> str:
+    """Encode an image file as a data URL, identifying common formats by their content."""
+    with open(filename, "rb") as image_stream:
+        image_data = image_stream.read()
+    if not image_data:
+        raise ValueError("image file is empty")
+    if image_data.startswith(b"\x89PNG\r\n\x1a\n"):
+        media_type = "image/png"
+    elif image_data.startswith(b"\xff\xd8\xff"):
+        media_type = "image/jpeg"
+    elif image_data.startswith(b"RIFF") and image_data[8:12] == b"WEBP":
+        media_type = "image/webp"
+    elif image_data.startswith((b"GIF87a", b"GIF89a")):
+        media_type = "image/gif"
+    else:
+        media_type, encoding = mimetypes.guess_type(filename)
+        if encoding or not media_type or not media_type.startswith("image/"):
+            raise ValueError("cannot determine image type from content or filename")
+    return f"data:{media_type};base64,{base64.b64encode(image_data).decode('ascii')}"
 
 
 class POEClient:
@@ -548,6 +571,7 @@ def main():
     STDIO_ARG = "stdio"
     IMAGE_FILE_ARG = "image-file"
     IMAGE_QUALITY_ARG = "image-quality"
+    REFERENCE_IMAGE_ARG = "reference-image"
     main_app = Main(
         description=__doc__.format(script=gh.basename(__file__)),
         boolean_options=[(LIST_MODELS_ARG, "List available LLM models"),
@@ -556,7 +580,9 @@ def main():
         text_options=[(COMMAND_ARG, "Command or question for LLM"),
                       ## OLD: (IMAGE_FILE_ARG, "Generate image for command and save in file")],
                       (IMAGE_FILE_ARG, "Generate image for command and save in file"),
-                      (IMAGE_QUALITY_ARG, "Image quality (e.g., low, medium, high)")],
+                      ## OLD: (IMAGE_QUALITY_ARG, "Image quality (e.g., low, medium, high)")],
+                      (IMAGE_QUALITY_ARG, "Image quality (e.g., low, medium, high)"),
+                      (REFERENCE_IMAGE_ARG, "Starting image file for image-to-image generation")],
     )
     debug.assertion(main_app.parsed_args)
     list_models = main_app.get_parsed_option(LIST_MODELS_ARG)
@@ -564,11 +590,22 @@ def main():
     use_stdio = main_app.get_parsed_option(STDIO_ARG)
     image_file = main_app.get_parsed_option(IMAGE_FILE_ARG)
     image_quality = main_app.get_parsed_option(IMAGE_QUALITY_ARG)
+    reference_image = main_app.get_parsed_option(REFERENCE_IMAGE_ARG)
     if image_quality is not None and (not image_file or not image_quality.strip()):
         system.exit("Error: --image-quality requires --image-file and a non-empty quality.")
+    if reference_image is not None and (not image_file or not reference_image.strip()):
+        system.exit("Error: --reference-image requires --image-file and a non-empty filename.")
     if use_stdio:
         debug.assertion(not llm_command)
         llm_command = main_app.read_entire_input()
+    image_b64 = None
+    if reference_image is not None:
+        if not llm_command:
+            system.exit("Error: --reference-image requires an image prompt.")
+        try:
+            image_b64 = image_file_data_url(reference_image)
+        except (OSError, ValueError) as error:
+            system.exit(f"Error reading reference image {reference_image!r}: {error}")
     
     # Example usage
     ## OLD:
@@ -591,7 +628,8 @@ def main():
         # Test image generation
         if llm_command and image_file:
             ## OLD: images = client.generate_image(llm_command)
-            images = client.generate_image(llm_command, quality=image_quality)
+            ## OLD: images = client.generate_image(llm_command, quality=image_quality)
+            images = client.generate_image(llm_command, quality=image_quality, image_b64=image_b64)
             if images:
                 system.write_binary_file(image_file, base64.b64decode(images[0]))
             print(f"Image: {image_file if images else 'n/a'}")

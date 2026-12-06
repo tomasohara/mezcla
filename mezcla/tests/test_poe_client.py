@@ -322,6 +322,84 @@ def test_image_quality_cli_invalid(monkeypatch, capsys, args):
     assert "--image-quality requires --image-file" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("provider,filename,image_data,media_type", [
+    ("poe", "reference.png", b"\x89PNG\r\n\x1a\nimage", "image/png"),
+    ("poe", "reference.jpg", b"\xff\xd8\xffimage", "image/jpeg"),
+    ("openai", "reference.jpg", b"\x89PNG\r\n\x1a\nimage", "image/png"),
+    ("openai", "reference", b"RIFF\x00\x00\x00\x00WEBPimage", "image/webp")])
+def test_reference_image_cli(monkeypatch, tmp_path, provider, filename, image_data, media_type):
+    """Send the reference file to the selected provider's image-edit path."""
+    reference = tmp_path / filename
+    reference.write_bytes(image_data)
+    monkeypatch.setattr(THE_MODULE, "POE_PROVIDER", provider)
+    monkeypatch.setattr(THE_MODULE, "POE_API", "poe-key")
+    monkeypatch.setattr(THE_MODULE, "OPENAI_API_KEY", "openai-key")
+    monkeypatch.setattr(sys, "argv", [
+        "poe_client.py", "--command", "change the background", "--image-file", "out.png",
+        "--reference-image", str(reference), "--image-quality", "high"])
+    response = ({"data": [{"b64_json": "aW1hZ2U="}]} if provider == "openai" else
+                {"choices": [{"message": {"content": "![fox](https://example.com/fox.png)"}}]})
+    send = Mock(return_value=response)
+    monkeypatch.setattr(THE_MODULE.POEClient, "_send_request", send)
+    monkeypatch.setattr(THE_MODULE.POEClient, "download_image", Mock(return_value=b"image"))
+    write = Mock()
+    monkeypatch.setattr(THE_MODULE.system, "write_binary_file", write)
+    THE_MODULE.main()
+    endpoint, payload = send.call_args.args
+    data_url = f"data:{media_type};base64,{base64.b64encode(image_data).decode()}"
+    if provider == "openai":
+        assert endpoint == "images/edits"
+        assert payload["prompt"] == "change the background"
+        assert payload["images"] == [{"image_url": data_url}]
+    else:
+        assert endpoint == "chat/completions"
+        assert payload["messages"][0]["content"] == [
+            {"type": "text", "text": "change the background"},
+            {"type": "image_url", "image_url": {"url": data_url}}]
+    assert payload["quality"] == "high"
+    write.assert_called_once_with("out.png", b"image")
+
+
+@pytest.mark.parametrize("case", [
+    "missing-output", "missing-input", "empty-input", "unknown-type", "missing-prompt"])
+def test_reference_image_cli_invalid(monkeypatch, tmp_path, capsys, case):
+    """Reject missing, empty or unusable reference files before an API call."""
+    reference = tmp_path / ("reference.unknown" if case == "unknown-type" else "reference.png")
+    if case in ("empty-input", "unknown-type"):
+        reference.write_bytes(b"image" if case == "unknown-type" else b"")
+    argv = ["poe_client.py", "--reference-image", str(reference)]
+    if case != "missing-prompt":
+        argv.extend(["--command", "a fox"])
+    if case != "missing-output":
+        argv.extend(["--image-file", "out.png"])
+    monkeypatch.setattr(sys, "argv", argv)
+    send = Mock()
+    monkeypatch.setattr(THE_MODULE.POEClient, "_send_request", send)
+    with pytest.raises(SystemExit) as error:
+        THE_MODULE.main()
+    assert error.value.code == 1
+    assert "reference image" in capsys.readouterr().err.lower().replace("reference-image", "reference image")
+    send.assert_not_called()
+
+
+def test_reference_image_stdin(monkeypatch, tmp_path):
+    """Use a prompt from stdin when editing a reference image."""
+    reference = tmp_path / "reference.png"
+    reference.write_bytes(b"\x89PNG\r\n\x1a\nimage")
+    monkeypatch.setattr(THE_MODULE, "POE_PROVIDER", "openai")
+    monkeypatch.setattr(THE_MODULE, "OPENAI_API_KEY", "openai-key")
+    monkeypatch.setattr(sys, "argv", ["poe_client.py", "--stdio", "--image-file", "out.png",
+                                      "--reference-image", str(reference)])
+    monkeypatch.setattr(THE_MODULE.Main, "read_entire_input", Mock(return_value="change the sky"))
+    send = Mock(return_value={"data": [{"b64_json": "aW1hZ2U="}]})
+    monkeypatch.setattr(THE_MODULE.POEClient, "_send_request", send)
+    monkeypatch.setattr(THE_MODULE.system, "write_binary_file", Mock())
+    THE_MODULE.main()
+    endpoint, payload = send.call_args.args
+    assert endpoint == "images/edits"
+    assert payload["prompt"] == "change the sky"
+
+
 if __name__ == '__main__':
     debug.trace_current_context()
     invoke_tests(__file__)
