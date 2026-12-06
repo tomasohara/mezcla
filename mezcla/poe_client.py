@@ -20,9 +20,18 @@ A Python client for interacting with POE (Platform for Open Exploration) LLMs vi
 This module provides a class for basic Q&A functionality and extensibility for advanced features.
 
 Sample usage:
-    POE_API="..." {script} --command "What is the color of MAGA?"
+    POE_API="123...xyz" {script} --command "What is the color of MAGA?"
 
-    POE_API="..." {script} --command "pastel lighthouse at dusk" --image-file lighthouse.jpg
+    POE_API="zyx...321" {script} --command "pastel lighthouse at dusk" --image-file lighthouse.jpg
+
+    OPENAI_API_KEY="FEDCBA...789" {script} --command "Taxco de Alarcón panorama" --image-file taxco-mexico.png
+
+Set POE_PROVIDER to "poe" or "openai" to choose explicitly; when both keys
+are set, POE is the default. OPENAI_MODEL, OPENAI_IMAGE_MODEL, and
+OPENAI_IMAGE_QUALITY configure the OpenAI models and image quality.
+POE_TIMEOUT and POE_IMAGE_TIMEOUT apply to both providers.
+For programmatic use, select OpenAI with POEClient(provider="openai").
+Use --image-quality to override the provider's default image quality.
 """
 
 # Standard modules
@@ -46,6 +55,24 @@ from mezcla import system
 POE_API = system.getenv_value(
     "POE_API", None,
     desc="API key for Platform for Open Exploration (POE)")
+OPENAI_API_KEY = system.getenv_value(
+    "OPENAI_API_KEY", None,
+    desc="API key for OpenAI")
+POE_PROVIDER = system.getenv_text(
+    "POE_PROVIDER", ("openai" if OPENAI_API_KEY and not POE_API else "poe"),
+    desc="API provider: poe or openai")
+OPENAI_URL = system.getenv_text(
+    "OPENAI_URL", "https://api.openai.com/v1",
+    desc="Base URL for OpenAI API")
+OPENAI_MODEL = system.getenv_value(
+    "OPENAI_MODEL", "gpt-4.1-mini",
+    desc="Default model for OpenAI chat")
+OPENAI_IMAGE_MODEL = system.getenv_value(
+    "OPENAI_IMAGE_MODEL", "gpt-image-2",
+    desc="Default model for OpenAI image generation")
+OPENAI_IMAGE_QUALITY = system.getenv_value(
+    "OPENAI_IMAGE_QUALITY", "low",
+    desc="Default quality for OpenAI image generation")
 # TODO: find out why POE_MODEL default was disabled (see git log)
 POE_MODEL = system.getenv_value(
     ## OLD: "POE_MODEL", ("GPT-4.1-nano" if POE_API else None),
@@ -98,7 +125,10 @@ class POEClient:
     Supports basic Q&A functionality and is designed to be extensible.
     """
 
-    def __init__(self, base_url: Optional[str] = None, api_key: Optional[str] = None, timeout: Optional[float] = None, model: Optional[str] = None):
+    ## OLD: def __init__(self, base_url: Optional[str] = None, api_key: Optional[str] = None, timeout: Optional[float] = None, model: Optional[str] = None):
+    def __init__(self, base_url: Optional[str] = None, api_key: Optional[str] = None,
+                 timeout: Optional[float] = None, model: Optional[str] = None,
+                 provider: Optional[str] = None):
         """
         Initialize the client with the base URL of the POE API and an API key.
 
@@ -107,21 +137,29 @@ class POEClient:
             api_key (str): The API key for authentication.
             timeout (float): Timeout for HTTP requests in seconds (e.g., 30).
             model (str): Default model to use.
+            provider (str): API provider ("poe" or "openai").
         """
-        debug.trace_expr(6, base_url, api_key, timeout, model,
+        ## OLD: debug.trace_expr(6, base_url, api_key, timeout, model,
+        debug.trace_expr(6, base_url, api_key, timeout, model, provider,
                          prefix="in __init__: ")
+        self.provider = (provider or POE_PROVIDER).lower()
+        if self.provider not in ("poe", "openai"):
+            raise ValueError(f"Unsupported API provider: {self.provider}")
         if base_url is None:
-            base_url = POE_URL
+            ## OLD: base_url = POE_URL
+            base_url = OPENAI_URL if self.provider == "openai" else POE_URL
         self.base_url = base_url.rstrip("/")
         if api_key is None:
-            api_key = POE_API
+            ## OLD: api_key = POE_API
+            api_key = OPENAI_API_KEY if self.provider == "openai" else POE_API
         self.api_key = api_key
         if timeout is None:
             timeout = POE_TIMEOUT
         self.timeout = timeout
         if model is None:
             ## OLD: debug.assertion(POE_MODEL)
-            model = POE_MODEL
+            ## OLD: model = POE_MODEL
+            model = OPENAI_MODEL if self.provider == "openai" else POE_MODEL
         self.model = model
         self.headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -149,12 +187,15 @@ class POEClient:
         Raises:
             RuntimeError: If the request fails due to an HTTP or connection error.
         """
-        debug.trace_expr(5, endpoint, payload, method,
-                         prefix="in _send_request: ")
+        ## OLD:
+        ## debug.trace_expr(5, endpoint, payload, method,
+        ##                  prefix="in _send_request: ")
         
         url = f"{self.base_url}/{endpoint}"
         if timeout is None:
             timeout = self.timeout
+        debug.trace_expr(5, endpoint, payload, method, timeout, url,
+                         prefix="in _send_request: ")
         
         try:
             if method.upper() == "POST":
@@ -418,6 +459,7 @@ class POEClient:
         Args:
             prompt (str): Description of the desired image (or of the edit for input image).
             model (Optional[str]): The name of the image bot (uses POE_IMAGE_MODEL if None).
+                OpenAI uses OPENAI_IMAGE_MODEL instead.
             image_b64 (Optional[str]): Input image as base64, optionally as data URL.
             quality (Optional[str]): Image quality tier (e.g., "low", "medium", or "high").
             timeout (Optional[float]): Timeout in seconds (uses POE_IMAGE_TIMEOUT if None).
@@ -431,11 +473,34 @@ class POEClient:
         debug.trace_expr(6, prompt, model, gh.elide(image_b64), quality, timeout, kwargs,
                          prefix="in generate_image: ")
         if model is None:
-            model = POE_IMAGE_MODEL
+            ## OLD: model = POE_IMAGE_MODEL
+            model = OPENAI_IMAGE_MODEL if self.provider == "openai" else POE_IMAGE_MODEL
         if quality is None:
-            quality = POE_IMAGE_QUALITY
+            ## OLD: quality = POE_IMAGE_QUALITY
+            quality = OPENAI_IMAGE_QUALITY if self.provider == "openai" else POE_IMAGE_QUALITY
         if timeout is None:
             timeout = POE_IMAGE_TIMEOUT
+
+        if self.provider == "openai":
+            payload = {"model": model, "prompt": prompt, **kwargs}
+            if quality is not None:
+                payload["quality"] = quality
+            endpoint = "images/generations"
+            if image_b64:
+                image_url = image_b64
+                if not image_url.startswith(IMAGE_DATA_PREFIX):
+                    image_url = f"{IMAGE_DATA_PREFIX}png;base64,{image_b64}"
+                payload["images"] = [{"image_url": image_url}]
+                endpoint = "images/edits"
+            response = self._send_request(endpoint, payload, timeout=timeout)
+            try:
+                images = [item["b64_json"] for item in response["data"]]
+                if not images or any(not isinstance(image, str) or not image for image in images):
+                    raise ValueError("No base64 images returned")
+            except (KeyError, TypeError, ValueError) as error:
+                raise RuntimeError("Unexpected OpenAI image response") from error
+            debug.trace(5, f"generate_image() => {[gh.elide(i) for i in images]}")
+            return images
 
         # Format request with optional input image
         content: Any = prompt
@@ -482,28 +547,38 @@ def main():
     COMMAND_ARG = "command"
     STDIO_ARG = "stdio"
     IMAGE_FILE_ARG = "image-file"
+    IMAGE_QUALITY_ARG = "image-quality"
     main_app = Main(
         description=__doc__.format(script=gh.basename(__file__)),
         boolean_options=[(LIST_MODELS_ARG, "List available LLM models"),
                          (STDIO_ARG, "Use stdin for command (and plain stdout for output)")],
         ## OLD: text_options=[(COMMAND_ARG, "Command or question for LLM")],
         text_options=[(COMMAND_ARG, "Command or question for LLM"),
-                      (IMAGE_FILE_ARG, "Generate image for command and save in file")],
+                      ## OLD: (IMAGE_FILE_ARG, "Generate image for command and save in file")],
+                      (IMAGE_FILE_ARG, "Generate image for command and save in file"),
+                      (IMAGE_QUALITY_ARG, "Image quality (e.g., low, medium, high)")],
     )
     debug.assertion(main_app.parsed_args)
     list_models = main_app.get_parsed_option(LIST_MODELS_ARG)
     llm_command = main_app.get_parsed_option(COMMAND_ARG)
     use_stdio = main_app.get_parsed_option(STDIO_ARG)
     image_file = main_app.get_parsed_option(IMAGE_FILE_ARG)
+    image_quality = main_app.get_parsed_option(IMAGE_QUALITY_ARG)
+    if image_quality is not None and (not image_file or not image_quality.strip()):
+        system.exit("Error: --image-quality requires --image-file and a non-empty quality.")
     if use_stdio:
         debug.assertion(not llm_command)
         llm_command = main_app.read_entire_input()
     
     # Example usage
-    if not POE_API:
-        system.exit("Error: POE_API environment variable not set. Cannot run client.")
+    ## OLD:
+    ## if not POE_API:
+    ##     system.exit("Error: POE_API environment variable not set. Cannot run client.")
+    client = POEClient()
+    if not client.api_key:
+        system.exit(f"Error: API key for {client.provider} not set. Cannot run client.")
     try:
-        client = POEClient()
+        ## OLD: client = POEClient()
         
         # Test model listing
         if list_models:
@@ -515,7 +590,8 @@ def main():
             
         # Test image generation
         if llm_command and image_file:
-            images = client.generate_image(llm_command)
+            ## OLD: images = client.generate_image(llm_command)
+            images = client.generate_image(llm_command, quality=image_quality)
             if images:
                 system.write_binary_file(image_file, base64.b64decode(images[0]))
             print(f"Image: {image_file if images else 'n/a'}")

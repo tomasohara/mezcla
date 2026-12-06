@@ -12,6 +12,10 @@
 
 # Standard modules
 import base64
+import os
+import subprocess
+import sys
+from unittest.mock import Mock
 
 # Installed modules
 import pytest
@@ -141,6 +145,182 @@ class TestIt(TestWrapper):
     ## TODO: test for image generation based on input image
 
 #------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "poe_key,openai_key,provider,expected",
+    [("", "", "", "poe"),
+     ("", "openai-key", "", "openai"),
+     ("poe-key", "openai-key", "", "poe"),
+     ("poe-key", "openai-key", "openai", "openai")])
+def test_provider_selection(poe_key, openai_key, provider, expected):
+    """Select the provider from available keys or an explicit setting."""
+    env = os.environ.copy()
+    for name in ("POE_API", "OPENAI_API_KEY", "POE_PROVIDER"):
+        env.pop(name, None)
+    if poe_key:
+        env["POE_API"] = poe_key
+    if openai_key:
+        env["OPENAI_API_KEY"] = openai_key
+    if provider:
+        env["POE_PROVIDER"] = provider
+    result = subprocess.run(
+        [sys.executable, "-c",
+         "from mezcla.poe_client import POEClient; print(POEClient().provider)"],
+        env=env, capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == expected
+
+
+def test_openai_chat(monkeypatch, capsys):
+    """Send ordinary chat to OpenAI using its key and model."""
+    monkeypatch.setattr(THE_MODULE, "OPENAI_API_KEY", "openai-key")
+    monkeypatch.setattr(THE_MODULE, "OPENAI_URL", "https://api.openai.com/v1")
+    monkeypatch.setattr(THE_MODULE, "OPENAI_MODEL", "gpt-4.1-mini")
+    monkeypatch.setattr(THE_MODULE.debug, "trace_level", 5)
+    response = Mock()
+    response.json.return_value = {"choices": [{"message": {"content": "hello"}}]}
+    post = Mock(return_value=response)
+    monkeypatch.setattr(THE_MODULE.requests, "post", post)
+    client = THE_MODULE.POEClient(provider="openai", timeout=42)
+    assert client.ask("hi") == "hello"
+    args, kwargs = post.call_args
+    assert args == ("https://api.openai.com/v1/chat/completions",)
+    assert kwargs["headers"]["Authorization"] == "Bearer openai-key"
+    assert kwargs["json"]["model"] == THE_MODULE.OPENAI_MODEL
+    assert kwargs["json"]["messages"] == [{"role": "user", "content": "hi"}]
+    assert kwargs["timeout"] == 42
+    trace = capsys.readouterr().err
+    assert "in _send_request: endpoint='chat/completions'" in trace
+    assert "timeout=42" in trace
+
+
+def test_openai_image_generation(monkeypatch):
+    """Generate and edit images using OpenAI's image endpoints."""
+    monkeypatch.setattr(THE_MODULE, "OPENAI_IMAGE_MODEL", "gpt-image-2")
+    monkeypatch.setattr(THE_MODULE, "OPENAI_IMAGE_QUALITY", "low")
+    client = THE_MODULE.POEClient(provider="openai", api_key="mock-key")
+    send = Mock(return_value={"data": [{"b64_json": "aW1hZ2U="}]})
+    monkeypatch.setattr(client, "_send_request", send)
+    assert client.generate_image("a fox", timeout=71) == ["aW1hZ2U="]
+    send.assert_called_with(
+        "images/generations",
+        {"model": THE_MODULE.OPENAI_IMAGE_MODEL, "prompt": "a fox", "quality": "low"},
+        timeout=71)
+    assert client.generate_image("edit", image_b64="data:image/jpeg;base64,aW1hZ2U=",
+                                 quality="high", size="1024x1024") == ["aW1hZ2U="]
+    send.assert_called_with(
+        "images/edits",
+        {"model": THE_MODULE.OPENAI_IMAGE_MODEL, "prompt": "edit", "quality": "high",
+         "size": "1024x1024", "images": [{"image_url": "data:image/jpeg;base64,aW1hZ2U="}]},
+        timeout=THE_MODULE.POE_IMAGE_TIMEOUT)
+    client.generate_image("edit", image_b64="aW1hZ2U=")
+    assert send.call_args.args[1]["images"] == [{"image_url": "data:image/png;base64,aW1hZ2U="}]
+
+
+@pytest.mark.parametrize("response", [{}, {"data": []}, {"data": [{}]}, {"data": None}])
+def test_openai_image_invalid_response(monkeypatch, response):
+    """Reject missing image data instead of reporting success."""
+    client = THE_MODULE.POEClient(provider="openai", api_key="mock-key")
+    monkeypatch.setattr(client, "_send_request", Mock(return_value=response))
+    with pytest.raises(RuntimeError, match="Unexpected OpenAI image response"):
+        client.generate_image("a fox")
+
+
+def test_poe_image_request_trace(monkeypatch, capsys):
+    """Retain the Poe request trace and show the effective timeout."""
+    monkeypatch.setattr(THE_MODULE, "POE_IMAGE_MODEL", "GPT-Image-2")
+    monkeypatch.setattr(THE_MODULE, "POE_IMAGE_QUALITY", "low")
+    monkeypatch.setattr(THE_MODULE, "POE_URL", "https://api.poe.com/v1")
+    monkeypatch.setattr(THE_MODULE.debug, "trace_level", 5)
+    response = Mock()
+    response.json.return_value = {
+        "choices": [{"message": {"content": "![fox](https://example.com/fox.png)"}}]}
+    post = Mock(return_value=response)
+    monkeypatch.setattr(THE_MODULE.requests, "post", post)
+    client = THE_MODULE.POEClient(provider="poe", api_key="mock-key")
+    monkeypatch.setattr(client, "download_image", Mock(return_value=b"image"))
+    prompt = "Taxco de Alarc\u00f3n panorama"
+    assert client.generate_image(prompt, timeout=75) == [base64.b64encode(b"image").decode()]
+    args, kwargs = post.call_args
+    assert args == ("https://api.poe.com/v1/chat/completions",)
+    assert kwargs["json"] == {"model": "GPT-Image-2",
+                              "messages": [{"role": "user", "content": prompt}],
+                              "stream": False, "quality": "low"}
+    assert kwargs["timeout"] == 75
+    trace = capsys.readouterr().err
+    assert "in _send_request: endpoint='chat/completions'" in trace
+    assert prompt in trace
+    assert "'quality': 'low'" in trace
+    assert "method='POST'" in trace
+    assert "timeout=75" in trace
+
+
+def test_openai_cli(monkeypatch, capsys):
+    """Use the OpenAI key for the existing image-file command."""
+    monkeypatch.setattr(THE_MODULE, "POE_PROVIDER", "openai")
+    monkeypatch.setattr(THE_MODULE, "OPENAI_API_KEY", "openai-key")
+    monkeypatch.setattr(THE_MODULE, "OPENAI_IMAGE_MODEL", "gpt-image-2")
+    monkeypatch.setattr(THE_MODULE, "OPENAI_IMAGE_QUALITY", "low")
+    monkeypatch.setattr(sys, "argv", ["poe_client.py", "--command", "a fox",
+                                      "--image-file", "fox.png"])
+    send = Mock(return_value={"data": [{"b64_json": "aW1hZ2U="}]})
+    monkeypatch.setattr(THE_MODULE.POEClient, "_send_request", send)
+    write = Mock()
+    monkeypatch.setattr(THE_MODULE.system, "write_binary_file", write)
+    THE_MODULE.main()
+    send.assert_called_once_with(
+        "images/generations",
+        {"model": "gpt-image-2", "prompt": "a fox", "quality": "low"},
+        timeout=THE_MODULE.POE_IMAGE_TIMEOUT)
+    write.assert_called_once_with("fox.png", b"image")
+    assert "Image: fox.png" in capsys.readouterr().out
+
+
+def test_missing_provider_key(monkeypatch):
+    """Fail the command when the selected provider has no key."""
+    monkeypatch.setattr(THE_MODULE, "POE_PROVIDER", "openai")
+    monkeypatch.setattr(THE_MODULE, "OPENAI_API_KEY", None)
+    monkeypatch.setattr(sys, "argv", ["poe_client.py", "--command", "a fox"])
+    with pytest.raises(SystemExit) as error:
+        THE_MODULE.main()
+    assert error.value.code == 1
+
+
+@pytest.mark.parametrize("provider,quality", [
+    ("poe", None), ("poe", "high"), ("openai", None), ("openai", "high")])
+def test_image_quality_cli(monkeypatch, provider, quality):
+    """CLI quality overrides the provider default without changing omitted values."""
+    monkeypatch.setattr(THE_MODULE, "POE_PROVIDER", provider)
+    monkeypatch.setattr(THE_MODULE, "POE_API", "poe-key")
+    monkeypatch.setattr(THE_MODULE, "OPENAI_API_KEY", "openai-key")
+    monkeypatch.setattr(THE_MODULE, "POE_IMAGE_QUALITY", "low")
+    monkeypatch.setattr(THE_MODULE, "OPENAI_IMAGE_QUALITY", "low")
+    argv = ["poe_client.py", "--command", "a fox", "--image-file", "fox.png"]
+    if quality is not None:
+        argv.extend(["--image-quality", quality])
+    monkeypatch.setattr(sys, "argv", argv)
+    response = ({"data": [{"b64_json": "aW1hZ2U="}]} if provider == "openai" else
+                {"choices": [{"message": {"content": "![fox](https://example.com/fox.png)"}}]})
+    send = Mock(return_value=response)
+    monkeypatch.setattr(THE_MODULE.POEClient, "_send_request", send)
+    monkeypatch.setattr(THE_MODULE.POEClient, "download_image", Mock(return_value=b"image"))
+    monkeypatch.setattr(THE_MODULE.system, "write_binary_file", Mock())
+    THE_MODULE.main()
+    assert send.call_args.args[0] == ("images/generations" if provider == "openai"
+                                      else "chat/completions")
+    assert send.call_args.args[1]["quality"] == (quality or "low")
+
+
+@pytest.mark.parametrize("args", [
+    ["--image-quality", "low"],
+    ["--image-file", "fox.png", "--image-quality", ""]])
+def test_image_quality_cli_invalid(monkeypatch, capsys, args):
+    """Reject quality options that cannot be used for image generation."""
+    monkeypatch.setattr(sys, "argv", ["poe_client.py", "--command", "a fox"] + args)
+    with pytest.raises(SystemExit) as error:
+        THE_MODULE.main()
+    assert error.value.code == 1
+    assert "--image-quality requires --image-file" in capsys.readouterr().err
+
 
 if __name__ == '__main__':
     debug.trace_current_context()
