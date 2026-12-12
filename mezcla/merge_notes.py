@@ -85,10 +85,15 @@ def resolve_date(textual_date, default_date=None):
         debug.assertion(isinstance(default_date, datetime.datetime))
     date = default_date
     resolved = False
-    for date_format in ["%a %d %b %y", "%d %b %y", "%a %d %b %Y", "%d %b %Y"]:
+    ## OLD: for date_format in ["%a %d %b %y", "%d %b %y", "%a %d %b %Y", "%d %b %Y"]:
+    for date_format in ["%a %d %b %Y", "%a %d %b %y", "%d %b %Y", "%d %b %y"]:
+        #             Sun 18 Jul 2021  Sun 18 Jul 21  18 Jul 2021  18 Jul 21
         try:
             date = datetime.datetime.strptime(textual_date, date_format)
             resolved = True
+            
+            # Make sure can convert resolved date back to original date string
+            debug.assertion(textual_date == date.strftime(date_format))
             break
         except ValueError:
             pass
