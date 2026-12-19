@@ -60,7 +60,7 @@ AI agent instructions for arbitrary repos. This is based on instructions designe
 Note that this just uses one OLD marker per block (i.e., avoids consecutive lines with '## OLD').
 Because the use of OLD-comments blocks can be awkward for in-depth changes, ask for clarification. 
 
-Some variations follow. For single-line changes, just use "## OLD: statement ..." (i.e., one comment not two). When fixing bugs, it is good to replace '## OLD' with '## BAD'. This way, the code can be reviewed later to help derive new tests.
+Some variations follow. For single-line changes, just use "## OLD: statement ..." (i.e., one comment not two). When fixing bugs, it is good to replace '## OLD' with '## BAD' (and also add a brief ## NOTE). This way, the code can be reviewed later to help derive new tests.
 
 -  Other common meta-comments include '## NOTE', '## TODO[n]', and "## UPDATE". These are comments meant more for development than for the code logic. This uses a doubled pound sign (i.e., '##') as the comment indicator, so that the comments are can be more readily removed when development is complete.
 
