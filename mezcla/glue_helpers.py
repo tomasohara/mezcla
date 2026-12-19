@@ -151,7 +151,7 @@ def in_test_context() -> bool:
     Note: Facilitated by Gemini 3.5 Flash (Medium).
     """
     in_test = False
-    if system.getenv_bool("PRESERVE_TEMP_FILE", False):
+    if system.getenv_bool("PRESERVE_TEMP_FILE", False, skip_register=True):
         in_test = True
     elif 'pytest' in sys.modules:
         in_test = True
