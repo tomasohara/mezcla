@@ -243,7 +243,7 @@ def getenv_text(
     - If NORMALIZE, then lookup falls back to variable uppercased and with underscores for dashes.
     """
     # Note: default is empty string to ensure result is string (not NoneType)
-    ## TODO: add way to block registration
+    ## TODO3: have skip_register default to True if no description
     if not skip_register:
         register_env_option(var, description or desc, default)
     if default is None:
