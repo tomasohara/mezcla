@@ -46,10 +46,8 @@ import sys
 import tempfile
 from typing import (
     Optional, Any, List, Dict, Union, overload,
-    ## OLD: TextIO,
 )
 from types import FrameType
-## OLD: from io import TextIOWrapper
 ## DEBUG: sys.stderr.write(f"{__file__=}\n")
 
 # Installed packages
@@ -353,7 +351,7 @@ def resolve_path(
     - This uses the script directory for the calling module if BASE_DIR not specified
       (e.g., as if os.path.dirname(__file__) passed).
     - If HEURISTIC, then also checks nearby directories such as parent for BASE_DIR, which
-      is useful for resolving resources for tests, which normally run of module dir 
+      is useful for resolving resources for tests, which normally runs out of the module dir
       (e.g., mezcla for mezcla/tests/test_template.py): see test_heuristic_resolve_path.
     - HEURISTIC also uses find.
     - If ABSOLUTE, then the full path is returned.
@@ -400,7 +398,6 @@ def resolve_path(
         debug.assertion(" " not in path)
         if (not base_dir):
             debug.trace(5, f"FYI: using . for base_dir (i.e., {system.real_path('.')})")
-        ## OLD: path = run(f"find {base_dir or '.'} -name '{path}'")
         ## TODO2: give preference to files in repo (e.g., tests/README.md, not ._git-trash/README.md)
         path = run(f"find {base_dir or '.'} -name '{path}' | head -1")
 
@@ -519,7 +516,6 @@ def indent_lines(text: str, indentation: Optional[str] = None, max_width: int = 
 
 MAX_ELIDED_TEXT_LEN = system.getenv_integer("MAX_ELIDED_TEXT_LEN", 128)
 #
-## OLD: value: Optional[Any] (redundant: Any already subsumes None)
 def elide(value: Any, max_len: Optional[int] = None) -> str:
     """Returns VALUE converted to text and elided to at most MAX_LEN characters (with '...' used to indicate remainder). 
     Note: intended for tracing long strings."""
@@ -753,7 +749,6 @@ def subprocess_run(input_command=None,
     ## NOTE: streamlined version of gh.run
     ## TODO3: reconcile both versions
     debug.assertion(isinstance(trace_level, int))
-    ## OLD: debug.trace(6, f"subprocess_run({input_command}, tl={trace_level}, sub_tr={subtrace_level}")
     debug.trace_expr(6, input_command, capture_output, timeout, check, shell,
                      trace_level, subtrace_level, popenargs, namespace,  prefix="in subprocess_run")
     # note: to mimic run(), the ouput is captured unless caller specifies it explicitly
@@ -796,7 +791,6 @@ def subprocess_run(input_command=None,
     system.setenv("TEMP_BASE", save_temp_base or "")
     if save_temp_file and (PRESERVE_TEMP_FILE is not True):
         system.setenv("TEMP_FILE", save_temp_file or "")
-    ## OLD: debug.trace_fmt(7, "subprocess_run(_) => {{\n{r}\n}}", r=indent_lines(result.stdout))
     debug.trace_fmt(6, "subprocess_run(_) => {result}")
     if auto_capture_output:
         debug.trace(7, "subprocess_run output: {indent_lines(result.stdout)}")
@@ -818,7 +812,6 @@ class my_Popen(subprocess.Popen):
 
 def check_output(*popenargs, timeout=None, **kwargs):
     """Wrapper around subprocess.check_output"""
-    ## OLD: debug.trace_expr(6, *popenargs, timeout=timeout, **kwargs, prefix="check_output: ")
     debug.trace_expr(6, *popenargs, timeout, **kwargs, prefix="check_output: ")
     return subprocess.check_output(*popenargs, **kwargs)
 
@@ -1055,10 +1048,8 @@ def copy_directory(source: str, dest: str) -> None:
     #    https://docs.python.org/3/library/shutil.html
     debug.trace(5, f"copy_directory({source}, {dest})")
 
-    ## OLD: debug.assertion(non_empty_directory(source))
     dest_path = shutil.copytree(src=source, dst=dest)
     debug.assertion(len(get_directory_listing(source)) == len(get_directory_listing(dest_path)))
-    ## OLD: debug.assertion(non_empty_directory(dest_path))
 
 
 def rename_file(source: StrOrBytesPath, target: str) -> None:
@@ -1083,7 +1074,6 @@ def delete_file(filename: StrOrBytesPath) -> bool:
         ok = True
         debug.trace_fmtd(6, "remove{f} => {r}", f=filename, r=ok)
     except OSError:
-        ## OLD: debug.trace(5, "Exception during deletion of {filename}: " + str(sys.exc_info()))
         debug.trace_exception(5, f"deletion of {filename}")
     return ok
 
@@ -1152,7 +1142,6 @@ def get_files_matching_specs(patterns: List[str]) -> List[str]:
     return files
 
 
-## OLD: -> Union[List[str], List[str], List[bytes]] (redundant duplicate List[str])
 ## NOTE: overloads mirror system.read_directory (str/int => List[str]; bytes => List[bytes])
 @overload
 def get_directory_listing(dir_name: Union[int, str], make_unicode: bool = False) -> List[str]: ...
@@ -1241,10 +1230,8 @@ def init() -> None:
     global initialized
     # See https://stackoverflow.com/questions/1590608/how-do-i-forward-declare-a-function-to-avoid-nameerrors-for-functions-defined
     debug.trace(5, "glue_helpers.init()")
-    ## OLD: temp_filename = f"{PID_BASENAME}.list"
     temp_filename = f"{PID_BASENAME}"
     if USE_TEMP_BASE_DIR and TEMP_BASE:
-        ## OLD: full_mkdir(TEMP_BASE)
         pass
 
     # Re-initialize flag blocking TEMP_FILE init from TEMP_BASE
