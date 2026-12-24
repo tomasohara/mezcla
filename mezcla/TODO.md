@@ -18,3 +18,4 @@ An optional priority is indicated by [Pn]
 - [P2] Change `self.temp_file` => `self.get_temp_file()` in tests.
 - [P3] Make sure scripts follow - option convention for showing usage.
 - [P4] Change usage statements so that consistent indentation used (e.g., via module docstring).
+- [P4] Change usage statements to use consistent capitalization.
