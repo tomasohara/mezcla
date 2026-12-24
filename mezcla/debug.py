@@ -64,6 +64,7 @@
 # - Add exception handling throughout (e.g., more in trace_object).
 # - Apply format_value consistently.
 #
+## UPDATE 2026-12-23: fixes assertion method definition
 ## UPDATE 2026-12-03: simplify sorted env tracing, etc.
 ## UPDATE 2026-12-03: traces key obfuscation settings
 ## UPDATE 31 Aug 26: trace_values optionally coerces single values
@@ -995,8 +996,11 @@ if __debug__:
         def assertion(
                 self,
                 expression: object,
-                issue: Optional[str] = None,
+                ## BAD: issue: Optional[str] = None,
+                ## NOTE: expression and method are main arguments; issue is for testing
                 message: Optional[str] = None,
+                ## TODO3?: add '*,' before remaining arguments
+                issue: Optional[str] = None,
                 assert_level: Optional[IntOrTraceLevel] = None,
                 indirect: Optional[bool] = False,
                 _caller_depth: int = 0
@@ -1006,7 +1010,7 @@ if __debug__:
             - Warning: introspection fails to resolve expression if split across lines.
             - This is a "soft assertion" that doesn't raise an exception (n.b., provided the test doesn't do so).
             - The optional ASSERT_LEVEL overrides use of ALWAYS.
-            - The optional ISSUE overrides "Assertion failed" (e.g., for tests).
+            - The optional ISSUE label overrides "Assertion failed" (e.g., for tests).
             - Returns expression text or None if not triggered.
             """
             # EX: assertion((2 + 2) != 5)
@@ -1395,15 +1399,22 @@ if __debug__:
         return _debug.raise_exception(level)
 
     def assertion(
+            ## OLD:
+            ## expression: object,
+            ## issue: Optional[str] = None,
+            ## message: Optional[str] = None,
+            ## assert_level: Optional[IntOrTraceLevel] = None,
+            ## indirect: Optional[bool] = False
+            ## TODO3: *args,
             expression: object,
-            issue: Optional[str] = None,
             message: Optional[str] = None,
-            assert_level: Optional[IntOrTraceLevel] = None,
-            indirect: Optional[bool] = False
+            **kwargs
         ) -> Optional[str]:
         """Issue warning if EXPRESSION doesn't hold, along with optional MESSAGE.
         Note: _caller_depth=1 is passed to account for this wrapper frame."""
-        return _debug.assertion(expression, issue, message, assert_level, indirect, _caller_depth=1)
+        ## TODO3: use kwargs throughout to avoid redudant typehints
+        ## OLD: return _debug.assertion(expression, issue, message, assert_level, indirect, _caller_depth=1)
+        return _debug.assertion(expression, message, _caller_depth=1, **kwargs)
 
     def val(level: IntOrTraceLevel, value: Any) -> Any:
         """Returns VALUE if at trace LEVEL or higher otherwise None"""
