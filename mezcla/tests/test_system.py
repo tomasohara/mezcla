@@ -21,6 +21,8 @@ import sys
 import re
 import pickle
 import os
+import ntpath
+from types import SimpleNamespace
 
 # Installed packages
 import pytest
@@ -719,6 +721,18 @@ class TestSystem(TestWrapper):
         else:
             assert False, "unsupported OS"
         assert THE_MODULE.get_file_size('non-existent-file.txt') == -1
+
+    def test_path_separator(self):
+        """Use the native separator unless another system is requested."""
+        debug.trace(4, "test_path_separator()")
+        assert THE_MODULE.path_separator() == os.path.sep
+        assert THE_MODULE.path_separator("Windows") == ntpath.sep
+        # Simulate Windows without modifying the process-wide os module.
+        with self.monkeypatch.context() as patch:
+            patch.setattr(THE_MODULE, "os", SimpleNamespace(name="nt", path=ntpath))
+            assert THE_MODULE.path_separator() == ntpath.sep
+            assert THE_MODULE.path_separator("posix") == "/"
+            assert THE_MODULE.normalize_dir("foo\\bar\\") == "foo\\bar"
 
     def test_form_path(self):
         """Ensure form_path works as expected"""

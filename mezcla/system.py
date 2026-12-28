@@ -1126,7 +1126,8 @@ def path_separator(sysname: Optional[str] = None) -> str:
     # EX: path_separator(sysname="???") => "/"
     # TODO: define-tracing-fn path_separator os.path.sep 7
     result = os.path.sep
-    if (sysname != os.name):
+    ## BAD: if (sysname != os.name):
+    if (sysname is not None) and (sysname != os.name):
         default_sep = "/"
         result = "\\" if (str(sysname).lower() in ["nt", "windows"]) else default_sep
     debug.trace(7, f"path_separator() => {result}")
@@ -1135,7 +1136,8 @@ def path_separator(sysname: Optional[str] = None) -> str:
 # EX: path_separator(sysname="Windows") => "\\"
 ## TODO4-EX-SETUP: def when(cond, value): return value if cond else None
 ## TODO4-EX: path_separator() => (when((os.uname().sysname == "Linux"), "/"))
-# EX: (path_separator() == ("/" if (os.uname().sysname == "Linux") else os.path.sep))
+## BAD: EX: (path_separator() == ("/" if (os.uname().sysname == "Linux") else os.path.sep))
+# EX: (path_separator() == os.path.sep)
 
 def form_path(*filenames: str) -> str:
     """Wrapper around os.path.join over FILENAMEs (with tracing).
